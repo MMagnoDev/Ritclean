@@ -1,20 +1,80 @@
 'use client';
-import { useState, type FormEvent } from 'react';
-import { LockKeyhole, LogIn, UserPlus } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { KeyRound, LockKeyhole, LogIn, Mail, UserPlus } from 'lucide-react';
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [recoveryToken, setRecoveryToken] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const hash = window.location.hash.startsWith('#') ? new URLSearchParams(window.location.hash.slice(1)) : null;
+      const query = new URLSearchParams(window.location.search);
+      const token = hash?.get('access_token') ?? '';
+      const type = hash?.get('type') ?? '';
+      const code = query.get('code') ?? '';
+      if ((token && type === 'recovery') || (query.get('reset') === '1' && code)) {
+        setRecoveryToken(token);
+        setRecoveryCode(code);
+        setMode('reset');
+        if (window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError('');
+    setNotice('');
     setBusy(true);
     try {
+      if (mode === 'forgot') {
+        const r = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const data = (await r.json()) as { error?: string; message?: string };
+        if (!r.ok) throw new Error(data.error || 'Não foi possível enviar o e-mail.');
+        setNotice(data.message || 'Verifique sua caixa de entrada.');
+        setBusy(false);
+        return;
+      }
+
+      if (mode === 'reset') {
+        const r = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            newPassword: password,
+            confirmation,
+            recoveryToken,
+            code: recoveryCode,
+          }),
+        });
+        const data = (await r.json()) as { error?: string; message?: string };
+        if (!r.ok) throw new Error(data.error || 'Não foi possível redefinir a senha.');
+        setPassword('');
+        setConfirmation('');
+        setRecoveryToken('');
+        setRecoveryCode('');
+        setMode('login');
+        setNotice(data.message || 'Senha redefinida! Entre com sua nova senha.');
+        setBusy(false);
+        return;
+      }
+
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload = mode === 'login' ? { email, password } : { name, email, password };
       const r = await fetch(endpoint, {
@@ -65,36 +125,44 @@ export default function LoginPage() {
           <p className="muted" style={{ fontSize: 13 }}>
             {mode === 'login'
               ? 'Entre com sua conta para acessar o painel.'
-              : 'Crie sua conta. O primeiro cadastro assume como CEO; os demais entram como Colaborador até o CEO liberar edição.'}
+              : mode === 'register'
+                ? 'Crie sua conta. O primeiro cadastro assume como CEO; os demais entram como Colaborador até o CEO liberar edição.'
+                : mode === 'forgot'
+                  ? 'Informe seu e-mail para receber o link de redefinição de senha.'
+                  : 'Defina uma nova senha para sua conta.'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-          <button
-            type="button"
-            className={'btn ' + (mode === 'login' ? 'primary' : '')}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode('login');
-              setError('');
-            }}
-          >
-            <LogIn size={16} />
-            Entrar
-          </button>
-          <button
-            type="button"
-            className={'btn ' + (mode === 'register' ? 'primary' : '')}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode('register');
-              setError('');
-            }}
-          >
-            <UserPlus size={16} />
-            Cadastrar
-          </button>
-        </div>
+        {(mode === 'login' || mode === 'register') && (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+            <button
+              type="button"
+              className={'btn ' + (mode === 'login' ? 'primary' : '')}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setMode('login');
+                setError('');
+                setNotice('');
+              }}
+            >
+              <LogIn size={16} />
+              Entrar
+            </button>
+            <button
+              type="button"
+              className={'btn ' + (mode === 'register' ? 'primary' : '')}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setMode('register');
+                setError('');
+                setNotice('');
+              }}
+            >
+              <UserPlus size={16} />
+              Cadastrar
+            </button>
+          </div>
+        )}
 
         <form className="modal-form" style={{ padding: 0 }} onSubmit={onSubmit}>
           {mode === 'register' && (
@@ -114,45 +182,112 @@ export default function LoginPage() {
               />
             </label>
           )}
-          <label>
-            E-mail
-            <input
-              type="email"
-              name="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="seu@email.com"
-              disabled={busy}
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Senha
-            <input
-              type="password"
-              name="password"
-              required
-              minLength={8}
-              maxLength={128}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'register' ? 'Mínimo de 8 caracteres' : 'Sua senha'}
-              disabled={busy}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
-          </label>
+
+          {(mode === 'login' || mode === 'register' || mode === 'forgot') && (
+            <label>
+              E-mail
+              <input
+                type="email"
+                name="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="seu@email.com"
+                disabled={busy}
+                autoComplete="email"
+              />
+            </label>
+          )}
+
+          {(mode === 'login' || mode === 'register' || mode === 'reset') && (
+            <label>
+              {mode === 'reset' ? 'Nova senha' : 'Senha'}
+              <input
+                type="password"
+                name="password"
+                required
+                minLength={8}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === 'login' ? 'Sua senha' : 'Mínimo de 8 caracteres'}
+                disabled={busy}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+            </label>
+          )}
+
+          {mode === 'reset' && (
+            <label>
+              Confirmar nova senha
+              <input
+                type="password"
+                name="confirmation"
+                required
+                minLength={8}
+                maxLength={128}
+                value={confirmation}
+                onChange={(e) => setConfirmation(e.target.value)}
+                placeholder="Repita a nova senha"
+                disabled={busy}
+                autoComplete="new-password"
+              />
+            </label>
+          )}
 
           {error && (
             <p className="form-error" role="alert" style={{ marginBottom: 12 }}>
               {error}
             </p>
           )}
+          {notice && (
+            <p className="business-success" role="status" style={{ marginBottom: 12 }}>
+              {notice}
+            </p>
+          )}
 
           <button type="submit" className="btn primary full" disabled={busy}>
-            <LockKeyhole size={16} />
-            {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar no RitClean' : 'Criar conta'}
+            {mode === 'forgot' ? <Mail size={16} /> : mode === 'reset' ? <KeyRound size={16} /> : <LockKeyhole size={16} />}
+            {busy
+              ? 'Aguarde…'
+              : mode === 'login'
+                ? 'Entrar no RitClean'
+                : mode === 'register'
+                  ? 'Criar conta'
+                  : mode === 'forgot'
+                    ? 'Enviar link de redefinição'
+                    : 'Salvar nova senha'}
           </button>
+
+          {mode === 'login' && (
+            <button
+              type="button"
+              className="text-btn"
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                setMode('forgot');
+                setError('');
+                setNotice('');
+              }}
+            >
+              Esqueci minha senha
+            </button>
+          )}
+
+          {(mode === 'forgot' || mode === 'reset') && (
+            <button
+              type="button"
+              className="text-btn"
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                setMode('login');
+                setError('');
+                setNotice('');
+              }}
+            >
+              Voltar para o login
+            </button>
+          )}
         </form>
       </section>
     </main>
