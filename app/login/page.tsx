@@ -75,8 +75,12 @@ export default function LoginPage() {
         return;
       }
 
+      if (mode === 'register' && password !== confirmation) {
+        throw new Error('As senhas não conferem.');
+      }
+
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      const payload = mode === 'login' ? { email, password } : { name, email, password };
+      const payload = mode === 'login' ? { email, password } : { name, email, password, confirmation };
       const r = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -217,9 +221,9 @@ export default function LoginPage() {
             </label>
           )}
 
-          {mode === 'reset' && (
+          {(mode === 'register' || mode === 'reset') && (
             <label>
-              Confirmar nova senha
+              Confirmar senha
               <input
                 type="password"
                 name="confirmation"
@@ -228,7 +232,7 @@ export default function LoginPage() {
                 maxLength={128}
                 value={confirmation}
                 onChange={(e) => setConfirmation(e.target.value)}
-                placeholder="Repita a nova senha"
+                placeholder="Repita a senha"
                 disabled={busy}
                 autoComplete="new-password"
               />

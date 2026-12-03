@@ -14,10 +14,11 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Supabase não configurado no servidor.' }, { status: 503, headers: baseHeaders });
   }
   try {
-    const body = (await request.json()) as { name?: unknown; email?: unknown; password?: unknown };
+    const body = (await request.json()) as { name?: unknown; email?: unknown; password?: unknown; confirmation?: unknown };
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
+    const confirmation = typeof body.confirmation === 'string' ? body.confirmation : '';
 
     if (name.length < 2 || name.length > 80) {
       return Response.json({ error: 'Informe seu nome completo (2 a 80 caracteres).' }, { status: 400, headers: baseHeaders });
@@ -27,6 +28,9 @@ export async function POST(request: Request) {
     }
     if (password.length < 8 || password.length > 128) {
       return Response.json({ error: 'A senha deve ter pelo menos 8 caracteres.' }, { status: 400, headers: baseHeaders });
+    }
+    if (body.confirmation !== undefined && confirmation !== password) {
+      return Response.json({ error: 'As senhas não conferem.' }, { status: 400, headers: baseHeaders });
     }
 
     const { data: created, error: createError } = await sb.auth.admin.createUser({
