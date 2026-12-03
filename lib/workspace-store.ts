@@ -1,0 +1,181 @@
+import { repairDecemberProduction } from './december-production-repair.ts';
+import { seedWorkspace, upgradeWorkspace, expireTrash, type Workspace } from './model';
+import { getMemoryStore } from './memory-store';
+import { deleteBlob, getSupabaseAdmin } from './supabase';
+
+export async function archiveWorkspace(id: string, data: Workspace, version: number, reason: string) {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    getMemoryStore().workspaceArchives.push({
+      id,
+      data: structuredClone(data),
+      version,
+      reason,
+      created_at: new Date().toISOString(),
+    });
+    return;
+  }
+  await sb.from('workspace_archives').upsert({
+    id,
+    data,
+    version,
+    reason,
+    created_at: new Date().toISOString(),
+  }, { onConflict: 'id', ignoreDuplicates: true });
+}
+
+export async function readWorkspace(): Promise<{ workspace: Workspace; version: number }> {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    const store = getMemoryStore();
+    if (!store.workspace) {
+      store.workspace = { data: seedWorkspace(), version: 1 };
+    }
+    const previous = store.workspace.data;
+    const upgraded = upgradeWorkspace(previous);
+    const workspace = upgraded === previous ? repairDecemberProduction(previous) : upgraded;
+    if (workspace === previous) {
+      const expiry = expireTrash(workspace);
+      if (!expiry.expiredIds.length) {
+        return { workspace, version: store.workspace.version };
+      }
+      await cleanupTrashFiles(expiry.expiredIds);
+      store.workspace = { data: expiry.workspace, version: store.workspace.version + 1 };
+      return { workspace: store.workspace.data, version: store.workspace.version };
+    }
+    const archiveMeta = describeUpgrade(previous, upgraded);
+    await archiveWorkspace(`${archiveMeta.archiveKind}:${store.workspace.version}`, previous, store.workspace.version, archiveMeta.reason);
+    store.workspace = { data: workspace, version: store.workspace.version + 1 };
+    return { workspace: store.workspace.data, version: store.workspace.version };
+  }
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error } = await sb
+      .from('workspaces')
+      .select('data, version')
+      .eq('id', 'main')
+      .maybeSingle<{ data: Workspace; version: number }>();
+    if (error) throw new Error('Banco de dados indisponível.');
+
+    if (!row) {
+      await sb.from('workspaces').upsert(
+        { id: 'main', data: seedWorkspace(), version: 1, updated_at: new Date().toISOString() },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+      continue;
+    }
+
+    const previous = row.data;
+    const upgraded = upgradeWorkspace(previous);
+    const workspace = upgraded === previous ? repairDecemberProduction(previous) : upgraded;
+
+    if (workspace === previous) {
+      const expiry = expireTrash(workspace);
+      if (!expiry.expiredIds.length) {
+        return { workspace, version: row.version };
+      }
+      const { data: updated } = await sb
+        .from('workspaces')
+        .update({ data: expiry.workspace, version: row.version + 1, updated_at: new Date().toISOString() })
+        .eq('id', 'main')
+        .eq('version', row.version)
+        .select('version')
+        .maybeSingle();
+      if (updated) {
+        await cleanupTrashFiles(expiry.expiredIds);
+        return { workspace: expiry.workspace, version: row.version + 1 };
+      }
+      continue;
+    }
+
+    const archiveMeta = describeUpgrade(previous, upgraded);
+    await archiveWorkspace(`${archiveMeta.archiveKind}:${row.version}`, previous, row.version, archiveMeta.reason);
+    const { data: updated } = await sb
+      .from('workspaces')
+      .update({ data: workspace, version: row.version + 1, updated_at: new Date().toISOString() })
+      .eq('id', 'main')
+      .eq('version', row.version)
+      .select('version')
+      .maybeSingle();
+    if (updated) {
+      return { workspace, version: row.version + 1 };
+    }
+  }
+  throw new Error('O espaço está sendo atualizado. Tente novamente.');
+}
+
+export async function writeWorkspace(workspace: Workspace, expectedVersion: number): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    const store = getMemoryStore();
+    if (!store.workspace || store.workspace.version !== expectedVersion) return false;
+    store.workspace = { data: workspace, version: expectedVersion + 1 };
+    return true;
+  }
+  const { data } = await sb
+    .from('workspaces')
+    .update({ data: workspace, version: expectedVersion + 1, updated_at: new Date().toISOString() })
+    .eq('id', 'main')
+    .eq('version', expectedVersion)
+    .select('version')
+    .maybeSingle();
+  return !!data;
+}
+
+function describeUpgrade(previous: Workspace, upgraded: Workspace) {
+  const realTeam = (previous.setupVersion ?? 0) < 2;
+  const previewEstimates = (previous.activityPlanVersion ?? 0) < 1;
+  const serviceRepair = (previous.deliveryServiceVersion ?? 0) < 1;
+  const magnoCapacity = (previous.weeklyCapacityVersion ?? 0) === 2;
+  const productionRepair = upgraded === previous;
+  const archiveKind = productionRepair
+    ? 'production-credits-2026-12-03'
+    : serviceRepair
+      ? 'delivery-services-2026-11-10'
+      : realTeam
+        ? 'real-team-2026-11-08'
+        : previewEstimates
+          ? 'preview-estimates-2026-11-10'
+          : (previous.weeklyCapacityVersion ?? 0) < 2
+            ? 'team-capacity-2026-11-27'
+            : magnoCapacity
+              ? 'magno-capacity-2026-11-30'
+              : 'holding-sectors-2026-11-10';
+  const reason = productionRepair
+    ? 'Ajuste das entregas outdoor e cartão de visitas de Gabriel em 03/12/2026'
+    : serviceRepair
+      ? 'Correção solicitada: classificação de prévias completas antigas do Rafael; tempos e produção preservados'
+      : realTeam
+        ? 'Configuração solicitada: equipe real e cliente texte'
+        : previewEstimates
+          ? 'Correção do tempo padrão de prévia; meta diária separada da atividade'
+          : magnoCapacity
+            ? 'Jornada do Magno de 5h por dia útil e 25h semanais'
+            : 'Configuração solicitada: mínimo de 40h semanais para os colaboradores da produção e setores de espera sem meta';
+  return { archiveKind, reason };
+}
+
+async function cleanupTrashFiles(expiredIds: string[]) {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    const store = getMemoryStore();
+    const expiredSet = new Set(expiredIds);
+    for (const [id, file] of store.attachments.entries()) {
+      if (file.activity_id && expiredSet.has(file.activity_id)) {
+        await deleteBlob(file.object_key);
+        store.attachments.delete(id);
+      }
+    }
+    return;
+  }
+  const { data: files } = await sb
+    .from('attachments')
+    .select('id, object_key')
+    .in('activity_id', expiredIds);
+  if (files?.length) {
+    for (const f of files) {
+      await deleteBlob(f.object_key);
+    }
+    await sb.from('attachments').delete().in('id', files.map((f) => f.id));
+  }
+}

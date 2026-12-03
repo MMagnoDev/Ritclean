@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {guardOpenSchedules,transferCommand,expireTransfers}=await import('../lib/day-transfers.ts');
+const {seedWorkspace,applyCommand,productionDelivery}=await import('../lib/model.ts');
+const {planStatus}=await import('../lib/day-plan.ts');
+const {applyTracking}=await import('../lib/day-tracking.ts');
+const day='2026-11-27',next='2026-11-30',at=day+'T17:35:00.000Z';
+const w=seedWorkspace(),sample=w.activities[0];
+const task=(id,minutes,ownerId='robson',scheduled=day)=>({...structuredClone(sample),id,ownerId,scheduled,estimate:minutes,status:scheduled?'todo':'queued',serviceId:undefined});
+w.activities=[task('out',20),task('stay',457),task('replace1',12,'magno',''),task('replace2',8,'magno',''),task('locked',45,'magno')];
+w.workDays=['robson','magno'].map(ownerId=>({id:'shift-'+ownerId,ownerId,day,productionDay:day,startedAt:day+'T17:28:00.000Z',segments:[]}));
+const reschedule={type:'reschedule',id:'out',scheduled:next};
+assert.throws(()=>guardOpenSchedules(w,applyCommand(w,reschedule)),/jornada/);
+assert.throws(()=>guardOpenSchedules(w,applyCommand(w,{type:'reassign',id:'out',ownerId:'magno',performedBy:'Alice'})),/jornada/);
+for(const patch of [{deleted:{}},{estimate:19},{status:'archived'},{serviceId:'different'}]){
+ const after=structuredClone(w);Object.assign(after.activities[0],patch);assert.throws(()=>guardOpenSchedules(w,after),/jornada/);
+}
+const history=structuredClone(w);
+history.activities[0].deliveries=[productionDelivery(history.activities[0],at)];
+history.activities[0].status='review';
+const moved=structuredClone(history);moved.activities[0].scheduled=next;moved.activities[0].status='todo';
+assert.throws(()=>guardOpenSchedules(history,moved),/jornada/);
+const closed=structuredClone(w);closed.workDays[0].endedAt=at;
+assert.doesNotThrow(()=>guardOpenSchedules(closed,applyCommand(closed,reschedule)));
+const r={type:'requestTransfer',id:'out',targetOwner:'robson',targetDay:next,reason:'Pedido do cliente'};
+assert.throws(()=>transferCommand(w,{...r,reason:' '},'Alice',at),/motivo/);
+const pending=transferCommand(w,r,'Alice',at),requestId=pending.transferRequests[0].id;
+assert.deepEqual(w.activities,pending.activities);
+assert.throws(()=>transferCommand(pending,r,'Alice',at),/Já existe/);
+const apply=ids=>({type:'applyTransfer',requestId,replacementIds:ids});
+for(const ids of [[],['replace1'],['replace1','replace1'],['stay'],['locked'],['out']])assert.throws(()=>transferCommand(pending,apply(ids),'Raquel',at));
+const done=transferCommand(pending,apply(['replace1','replace2']),'Raquel',at);
+assert.equal(done.transferRequests[0].state,'applied');
+assert.equal(done.transferRequests[0].before,477);
+assert.equal(done.transferRequests[0].after,477);
+assert.equal(done.activities[0].scheduled,next);
+assert.ok(done.activities.slice(2,4).every(a=>a.ownerId==='robson'&&a.scheduled===day));
+assert.throws(()=>transferCommand(done,apply(['replace1','replace2']),'Raquel',at));
+const stale=structuredClone(pending);stale.workDays[0].endedAt=at;
+assert.throws(()=>transferCommand(stale,apply(['replace1','replace2']),'Raquel',at),/mudou/);
+expireTransfers(stale,at);assert.equal(stale.transferRequests[0].state,'expired');
+assert.equal(planStatus(w,'robson',day).exempt,true);
+assert.equal(planStatus(w,'magno',day).exempt,false);
+assert.equal(planStatus(w,'robson',next).exempt,false);
+assert.throws(()=>applyTracking(w,{type:'endDay',ownerId:'robson'},undefined,at),/pendentes/);
+const finished=structuredClone(w);
+for(const a of finished.activities.filter(a=>a.ownerId==='robson')){
+ a.deliveries=[productionDelivery(a,at)];a.status='ready';
+}
+assert.equal(planStatus(finished,'robson',day).minutes,477);
+assert.ok(applyTracking(finished,{type:'endDay',ownerId:'robson'},undefined,at).workDays[0].endedAt);
+console.log('Protected open schedules, atomic replacement, reminders, pending work and the 27 November exception.');

@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {seedWorkspace,productionDelivery}=await import('../lib/model.ts');
+const {productionWeek,productionWeekRows}=await import('../lib/production-week.ts');
+const {closedJourneyProduction}=await import('../lib/journey-production.ts');
+const {journeyReport}=await import('../lib/journey-report.ts');
+for(const [day,from,to] of [['2026-12-01','2026-12-01','2026-12-07'],['2026-12-07','2026-12-01','2026-12-07'],['2026-12-08','2026-12-08','2026-12-14'],['2026-12-31','2026-12-29','2026-12-31'],['2028-02-29','2028-02-29','2028-02-29']])assert.deepEqual(productionWeek(day),{from,to});
+const w=seedWorkspace(),owner='gabriel',day='2026-12-01',at=h=>day+'T'+h+':00.000Z';
+const make=(id,estimate,scheduled)=>({...structuredClone(w.activities[0]),id,status:'todo',ownerId:owner,estimate,scheduled,logs:[],deliveries:[],decisions:[]});
+const done=make('done',428,day),returned=make('returned',60,day);
+for(const a of [done,returned]){a.deliveries=[productionDelivery(a,at('13:20'))];a.status='ready';}
+returned.deliveries[0].returnedAt=at('21:40');returned.scheduled='2026-12-08';returned.status='todo';
+done.ownerId='magno';
+w.activities=[done,returned,make('future',99,'2026-12-02'),make('nextMonday',30,'2026-12-07'),make('nov',524,'2026-11-30')];
+w.workDays=[{id:'shift',ownerId:owner,day,startedAt:at('12:27'),endedAt:at('21:32'),segments:[],completions:[]}];
+const now=Date.parse(at('22:00'));const row=productionWeekRows(w,day,now).find(r=>r.person.id===owner);
+assert.equal(row.planned,557);assert.equal(row.produced,428);assert.equal(row.pending,129);
+assert.deepEqual(closedJourneyProduction(w,owner,day),{minutes:488,count:2,unknown:0});
+assert.deepEqual(journeyReport(w,owner,day,at('22:00')).returnedAfterClose.map(x=>x.minutes),[60]);
+w.workDays[0].closedProduction={minutes:488,count:2,unknown:0};w.activities=[];
+assert.equal(closedJourneyProduction(w,owner,day).minutes,488);

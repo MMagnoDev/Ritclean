@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {seedWorkspace as catalogSeedWorkspace,applyCommand,applyUrgencyCommand,applyTrashCommand,firstPass,minutes,dateKey} from '../lib/model.ts';
+// Legacy workflow coverage uses cards created before catalog service IDs.
+function seedWorkspace(){const w=catalogSeedWorkspace();delete w.activities[0].serviceId;delete w.activities[0].serviceComponents;return w;}
+const base=seedWorkspace(),id=base.activities[0].id,before=JSON.stringify(base);
+const command={type:'setUrgency',id,urgent:true,performedBy:' Rafael ',pin:'dummy'};
+assert.throws(()=>applyCommand(base,command));
+for(const urgent of ['true',1,null,undefined])assert.throws(()=>applyUrgencyCommand(base,{...command,urgent}));
+for(const performedBy of ['', ' ', 'R', 'Rafael\nOutro', 'A'.repeat(81)])assert.throws(()=>applyUrgencyCommand(base,{...command,performedBy}));
+assert.throws(()=>applyUrgencyCommand(base,{...command,id:'missing'}));
+let w=applyUrgencyCommand(base,{...command,actorId:'forged'},'server-account');
+assert.equal(JSON.stringify(base),before);
+assert.equal(w.activities[0].urgent.by,'Rafael');assert.equal(w.activities[0].urgent.actorId,'server-account');assert.equal(w.events.at(-1).actorId,'server-account');
+assert.match(w.events.at(-1).text,/aplicada por Rafael/);assert.equal(JSON.stringify(w).includes('dummy'),false);
+const {urgent,...unchanged}=w.activities[0];assert.deepEqual(unchanged,base.activities[0]);
+assert.deepEqual(firstPass(w.activities),firstPass(base.activities));assert.equal(minutes(w.activities[0]),minutes(base.activities[0]));
+assert.throws(()=>applyUrgencyCommand(w,command));
+const edit={type:'edit',id,ownerId:'magno',estimate:240,due:w.activities[0].due,scheduled:w.activities[0].scheduled,priority:'high'};
+for(const forgedUrgency of [false,true,{by:'forged'}])assert.throws(()=>applyCommand(w,{...edit,urgent:forgedUrgency}));
+w=applyCommand(w,edit);assert.deepEqual(w.activities[0].urgent,urgent);
+w=applyCommand(w,{type:'reschedule',id,scheduled:dateKey()});assert.deepEqual(w.activities[0].urgent,urgent);
+w=applyCommand(w,{type:'ready',id});assert.ok(w.activities[0].urgent);
+w=applyCommand(w,{type:'submit',id,sentBy:'Suporte'});assert.ok(w.activities[0].urgent);
+w=applyCommand(w,{type:'changes',id,feedback:'Ajustar composição',scheduled:dateKey()});assert.ok(w.activities[0].urgent);
+w=applyTrashCommand(w,{type:'deleteCard',id,performedBy:'Rafael'});assert.ok(w.activities[0].urgent);
+assert.throws(()=>applyUrgencyCommand(w,{...command,urgent:false}));
+w=applyTrashCommand(w,{type:'restoreCard',id,performedBy:'Rafael'});assert.deepEqual(w.activities[0].urgent,urgent);
+w=applyCommand(w,{type:'ready',id});w=applyCommand(w,{type:'submit',id,sentBy:'Suporte'});
+w=applyCommand(w,{type:'approve',id,nextMode:'queue',nextLeadDays:2,nextOwnerId:'magno',nextEstimate:240});
+assert.ok(w.activities[0].urgent);assert.equal(w.activities[1].urgent,undefined);
+const done=applyUrgencyCommand(w,{...command,urgent:false,performedBy:'Magno'},'second-account');
+assert.equal(done.activities[0].urgent,undefined);assert.equal(done.activities[0].status,'approved');assert.match(done.events.at(-1).text,/removida por Magno/);
+assert.deepEqual(done.activities[0].decisions,w.activities[0].decisions);assert.deepEqual(done.activities[1],w.activities[1]);
+console.log('Passed: protected urgency, names/boolean validation, immutable input, trusted audit, no PIN storage, unchanged metrics, ordinary-edit guard, workflow/trash preservation, explicit removal, no automatic inheritance.');

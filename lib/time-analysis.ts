@@ -1,0 +1,20 @@
+import {isLeader,isHolding,personName,type Workspace,dateKey,validDate} from './model';
+import {dayTotals} from './day-tracking';
+import {completedMaterials} from './performance';
+export function analysisFilters(from:unknown,to:unknown,person:unknown,w:Workspace){const start=validDate(from),end=validDate(to);if(start>end||Date.parse(end)-Date.parse(start)>366*86400000)throw new Error('Escolha um período de até 366 dias.');const owner=String(person??'all');if(owner!=='all'&&![...w.people,...(w.archivedPeople??[])].some(p=>p.id===owner&&!isHolding(p)))throw new Error('Colaborador inválido.');return {from:start,to:end,person:owner};}
+export function timeAnalysis(w:Workspace,from:string,to:string,person='all',now=new Date().toISOString()){
+ const days=(w.workDays??[]).filter(d=>(!w.settings.metricsStartAt||d.day>=dateKey(new Date(w.settings.metricsStartAt)))&&d.day>=from&&d.day<=to&&(person==='all'||d.ownerId===person));
+ const materials=completedMaterials(w.activities).filter(r=>r.day>=from&&r.day<=to&&(person==='all'||r.ownerId===person));
+ const keys=[...new Set([...days.map(d=>d.day+'|'+d.ownerId),...materials.map(m=>m.day+'|'+m.ownerId)])].sort();
+ const rows=keys.map(key=>{const [day,ownerId]=key.split('|'),sessions=days.filter(d=>d.day===day&&d.ownerId===ownerId),totals=sessions.map(d=>dayTotals(d,now)),completed=materials.filter(m=>m.day===day&&m.ownerId===ownerId);return {key,day,ownerId,name:personName(w,ownerId),startedAt:sessions.map(d=>d.startedAt).sort()[0]??null,endedAt:sessions.length&&sessions.every(d=>d.endedAt)?sessions.map(d=>d.endedAt!).sort().at(-1)!:null,active:totals.reduce((n,t)=>n+t.active-t.correction,0),correction:totals.reduce((n,t)=>n+t.correction,0),breaks:totals.reduce((n,t)=>n+t.breaks,0),gaps:totals.reduce((n,t)=>n+t.gaps,0),elapsed:totals.reduce((n,t)=>n+t.elapsed,0),production:completed.reduce((n,c)=>n+(c.minutes??0),0),completed:completed.length,unknownProduction:completed.filter(c=>c.minutes===null).length,incomplete:totals.some(t=>t.incomplete),tracked:!!sessions.length,sessions};});
+ const people=[...w.people,...(w.archivedPeople??[])].filter(p=>!isHolding(p)&&(person==='all'||p.id===person)).map(p=>{const list=rows.filter(r=>r.ownerId===p.id);return {id:p.id,name:p.name,active:list.reduce((n,r)=>n+r.active,0),correction:list.reduce((n,r)=>n+r.correction,0),breaks:list.reduce((n,r)=>n+r.breaks,0),gaps:list.reduce((n,r)=>n+r.gaps,0),production:list.reduce((n,r)=>n+r.production,0),days:list.filter(r=>r.tracked).length};});
+ return {rows,people,days};
+}
+export function csvCell(value:unknown){const text=String(value??''),safe=/^[\s]*[=+@\-\t\r]/.test(text)?"'"+text:text;return '"'+safe.replaceAll('"','""')+'"';}
+export function analysisCSV(w:Workspace,from:string,to:string,person:string,detail=false,now=new Date().toISOString()){
+ const data=timeAnalysis(w,from,to,person,now),stamp=(at:string|null)=>at?new Date(at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'',n=(v:number)=>Number(v.toFixed(2));
+ const rows:unknown[][]=detail?[['Dia','Colaborador','Tipo','Início','Fim','Minutos','Atividade / pausa','Contexto','Encerramento da atividade','Em andamento']]:[['Dia','Colaborador','Início do dia','Fim do dia','Execução de produção (min)','Correções (min)','Pausas (min)','Intervalos sem atividade (min)','Produção (min)','Materiais concluídos','Qualidade do registro']];
+ if(detail)for(const d of data.days){for(const r of dayTotals(d,now).rows)rows.push([d.day,personName(w,d.ownerId),r.correction?'Correção':r.kind==='activity'?'Atividade':r.kind==='break'?'Pausa':'Intervalo',stamp(r.start),stamp(r.end),n(r.minutes),r.label,r.reason??'',r.endReason??'',r.ongoing?'Sim':'Não']);}
+ else for(const r of data.rows)rows.push([r.day,r.name,stamp(r.startedAt),stamp(r.endedAt),n(r.active),n(r.correction),n(r.breaks),n(r.gaps),r.production,r.completed,!r.tracked?'Sem jornada registrada':r.incomplete?'Incompleto · dia sem encerramento':r.endedAt?'Encerrado':'Em andamento']);
+ return '\uFEFF'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
+}

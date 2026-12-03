@@ -1,0 +1,7 @@
+import {leaderSession,unlockLeader,lockLeader} from '../../../lib/leadership';
+import {PinError} from '../../../lib/deletion-security';
+export const dynamic='force-dynamic';
+const headers={'Cache-Control':'private, no-store'};
+export async function GET(r:Request){try{const s=await leaderSession(r);return Response.json({leader:!!s,name:s?.name,expiresAt:s?.expires_at},{headers});}catch{return Response.json({error:'Não foi possível verificar o acesso.'},{status:503,headers});}}
+export async function POST(r:Request){if(r.headers.get('origin')&&r.headers.get('origin')!==new URL(r.url).origin)return Response.json({error:'Origem não permitida.'},{status:403,headers});try{const b=await r.json() as {pin?:unknown;name?:unknown};const s=await unlockLeader(r,b.pin,b.name);return Response.json({leader:true,name:s.name,expiresAt:s.expiresAt},{headers:{...headers,'Set-Cookie':s.cookie}});}catch(e){return Response.json({error:e instanceof Error?e.message:'Não foi possível liberar o acesso.'},{status:e instanceof PinError?e.status:400,headers});}}
+export async function DELETE(r:Request){if(r.headers.get('origin')&&r.headers.get('origin')!==new URL(r.url).origin)return new Response(null,{status:403});try{return Response.json({leader:false},{headers:{...headers,'Set-Cookie':await lockLeader(r)}});}catch{return Response.json({error:'Não foi possível bloquear. Tente novamente.'},{status:503,headers});}}

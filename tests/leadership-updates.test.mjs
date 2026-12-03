@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {applyCommand,productionDelivery,contractFields,dateKey}=await import('../lib/model.ts');
+const {seedWorkspace}=await import('./employee-fixture.mjs');
+const {applyTracking}=await import('../lib/day-tracking.ts');
+const {executionAverages,productionLevel,dailyProduction,monthProduction}=await import('../lib/performance.ts');
+const {SERVICES,servicePlan}=await import('../lib/catalog.ts');
+let w=seedWorkspace(),id=w.activities[0].id;
+const at=m=>new Date(Date.UTC(2026,10,10,15,m)).toISOString();
+assert.throws(()=>applyTracking(w,{type:'startDay',ownerId:'designer-test'},undefined,at(0)),/Confirme/);
+assert.throws(()=>applyTracking(w,{type:'startDay',ownerId:'designer-test',confirmedName:'Magno'},undefined,at(0)),/Confirme/);
+w=applyTracking(w,{type:'startDay',ownerId:'designer-test',confirmedName:'Rafael'},undefined,at(0));
+w=applyTracking(w,{type:'startActivity',id,confirmedName:'Rafael'},undefined,at(0));
+assert.throws(()=>applyTracking(w,{type:'pauseActivity',id},undefined,at(10)),/motivo/);
+w=applyTracking(w,{type:'pauseActivity',id,reason:'Almoço'},undefined,at(10));
+assert.equal(w.workDays[0].segments.at(-1).reason,'Almoço');
+assert.throws(()=>applyTracking(w,{type:'startActivity',id,confirmedName:'Rafael'},undefined,at(20)),/voltou/);
+assert.throws(()=>applyTracking(w,{type:'endBreak',ownerId:'designer-test'},undefined,at(20)),/Confirme/);
+w=applyTracking(w,{type:'endBreak',ownerId:'designer-test',returnConfirmed:true},undefined,at(20));
+w=applyTracking(w,{type:'startActivity',id,confirmedName:'Rafael'},undefined,at(20));
+assert.equal(w.activities[0].logs[0].minutes,10);
+// Three independent previews: 60 + 20 + 10 = 90; 90 / 3 = 30.
+w=seedWorkspace();w.activities=[60,20,10].map((minutes,i)=>{const a={...structuredClone(w.activities[0]),id:'preview-'+i,status:'ready',scheduled:'2026-11-10',logs:[{id:'l'+i,minutes,at:at(i),kind:'initial',ownerId:'designer-test',note:'Cronômetro'}]};a.deliveries=[productionDelivery(a,at(i))];return a;});
+let avg=executionAverages(w,'2026-11','designer-test');assert.equal(avg.length,1);assert.equal(avg[0].average,30);assert.equal(avg[0].count,3);assert.equal(avg[0].total,90);
+for(const [minutes,key] of [[239.99,'irregular'],[240,'regular'],[299.99,'regular'],[300,'vip'],[359.99,'vip'],[360,'star'],[419.99,'star'],[420,'diamond']])assert.equal(productionLevel(minutes,'magno','2026-11-10').key,key);assert.equal(dailyProduction(w,'magno','2026-11-10').target,300);
+const contract={type:'create',packageName:'Vip',firstDelivery:'2026-11-11',hasPromises:'no',agreedDeadlines:'Primeira entrega amanhã',deliverables:'Marca e cartão'};
+for(const field of ['packageName','firstDelivery','hasPromises','agreedDeadlines','deliverables'])assert.throws(()=>contractFields({...contract,[field]:''}));
+assert.throws(()=>contractFields({...contract,hasPromises:'yes',specialConditions:''}));assert.equal(contractFields(contract).hasPromises,false);
+const added=SERVICES.filter(s=>s.deadlineHours);assert.equal(added.length,6);assert.deepEqual(added.map(s=>s.minutes),[60,45,45,60,45,45]);
+for(const service of added){const before=Date.now(),next=applyCommand(seedWorkspace(),{...contract,name:'Cliente teste',agency:'Clean',ownerId:'designer-test',serviceId:service.id,due:'2026-11-11',scheduled:'2026-11-10'}),a=next.activities.at(-1);assert.ok(Date.parse(a.dueAt)-before>=86400000&&Date.parse(a.dueAt)-before<86401000);assert.equal(a.estimate,service.minutes);}
+console.log('Passed: mandatory identity, pause reason and return; exact execution mean; custom Magno thresholds; required contracts; six 24-hour services.');

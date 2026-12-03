@@ -1,0 +1,4 @@
+import {authorizeBackup,backupHeaders,backupStatus,createBackup,confirmBackup,recordBackupSchedule} from '../../../lib/backups';
+export const dynamic='force-dynamic';
+export async function GET(r:Request){try{await authorizeBackup(r);return Response.json(await backupStatus(),{headers:backupHeaders});}catch{return Response.json({error:'Informe o PIN de liderança para consultar backups.'},{status:403,headers:backupHeaders});}}
+export async function POST(r:Request){try{const body=await r.json() as Record<string,unknown>;await authorizeBackup(r,body);const result=body.action==='confirm'?await confirmBackup(body):body.action==='schedule'?await recordBackupSchedule(body):body.action==='export'?await createBackup(r):null;if(!result)throw new Error('Ação inválida.');return Response.json(result,{headers:backupHeaders});}catch(e){return Response.json({error:e instanceof Error?e.message:'Falha no backup.'},{status:400,headers:backupHeaders});}}

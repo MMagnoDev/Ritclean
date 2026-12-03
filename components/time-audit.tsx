@@ -1,0 +1,6 @@
+'use client';
+import type {Activity} from '../lib/model';
+import {clockDuration} from '../lib/activity-clock';
+export function TimeAuditPanel({a}:{a:Activity}){
+ return <details className="commercial-levels"><summary>Registro de execução · inícios, pausas e responsáveis</summary><p className="field-help">Horário de Brasília. O histórico permanece separado do contador da execução atual.</p><div className="table-wrap"><table><thead><tr><th>Data e hora</th><th>Quem confirmou</th><th>Registro</th></tr></thead><tbody>{[...(a.timeAudit??[])].reverse().map(e=><tr key={e.id}><td>{new Date(e.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</td><td>{e.by}</td><td>{e.label}{e.elapsedMinutes!==undefined&&' · '+clockDuration(e.elapsedMinutes*60)}{e.reason&&<small className="table-sub">{e.reason}</small>}</td></tr>)}</tbody></table></div>{!a.timeAudit?.length&&<p>Ainda sem registros de execução nesta configuração.</p>}<h4>Execuções concluídas</h4>{(a.deliveries??[]).filter(d=>!d.executionExcluded&&d.executionMinutes!==undefined).map(d=><p key={d.id}>{d.serviceLabel??'Atividade'} · {new Date(d.readyAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} · {clockDuration(d.executionMinutes!*60)}</p>)}</details>;
+}

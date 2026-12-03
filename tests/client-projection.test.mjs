@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {seedWorkspace}=await import('../lib/model.ts'),{clientRecords,syncEntities,clientSheet}=await import('../lib/client-backup.ts');
+const w=seedWorkspace();w.projects[0].packageName='Vip';w.projects[0].specialConditions='Brinde: sacola. Entrega combinada com a cliente.';w.activities[0].logs=[{id:'private',minutes:99,note:'segredo operacional'}];
+let c=clientRecords(w,[])[0];assert.deepEqual(c.pendingStages,[]);assert.ok(clientSheet(c).includes('Brinde: sacola'));assert.ok(!JSON.stringify(c).includes('segredo operacional'));
+w.projects[0].workflowMode='flexible';c=clientRecords(w,[])[0];assert.equal(c.pendingStages.length,6);
+w.projects=Array.from({length:125},(_,i)=>({...w.projects[0],id:'client-'+i,name:'Cliente '+i}));const clients=clientRecords(w,[]);assert.equal(clients.length,125);assert.equal((await syncEntities(clients)).filter(e=>e.kind==='summary').length,125);
+console.log('Passed: more than 30/100 clients, no guessed package entitlements, registered scope, promises preserved and operational logs excluded.');
+
+const {commercialFiles}=await import('../lib/commercial-files.ts');
+const doc=(key)=>({key:'commercial/documents/'+key,name:'documento.pdf',size:5,mime:'application/pdf',at:'2026-12-02T12:00:00.000Z'});
+const sale={id:'sale-1234',client:'Cliente',agency:'Clean',packageName:'Outros',method:'mixed',documents:{contract:doc('contract-a'),receipt:doc('receipt-a'),creditReceipt:doc('receipt-b')},previousDocuments:[{kind:'receipt',file:doc('receipt-old')}]};
+const unlinked= commercialFiles([sale],[]);
+assert.equal(unlinked.length,4);
+const pending=clientRecords({...w,projects:[]},unlinked,[sale]);
+assert.equal(pending[0].id,sale.id);assert.equal(pending[0].attachments.length,4);
+const linked={...sale,projectId:sale.id},copied={...unlinked[0],kind:'briefing'};
+const after=[copied,...commercialFiles([linked],[copied])];
+const handed=clientRecords({...w,projects:[{...w.projects[0],id:sale.id,name:sale.client,agency:sale.agency}]},after,[linked]);
+assert.deepEqual((await syncEntities(pending)).filter(e=>e.kind==='attachment'),(await syncEntities(handed)).filter(e=>e.kind==='attachment'));
+
+const entities=await syncEntities(pending);
+const clientFolder=entities.find(e=>e.name==='cliente');
+assert.equal(clientFolder.parentKey,'client:'+sale.id);
+assert.equal(entities.filter(e=>e.name==='cliente').length,1);
+assert.ok(entities.filter(e=>e.kind==='attachment').every(e=>e.parentKey===clientFolder.key));
+assert.equal(entities.find(e=>e.kind==='summary').parentKey,'client:'+sale.id);

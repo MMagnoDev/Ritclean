@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {transitionSectors,transitionOriginList,transitionMatches}=await import('../lib/transition-sectors.ts');
+const project=(id,list,agency='Minimum')=>({id,name:'Cliente '+id,agency,stages:[0],transition:{originDemand:list?'Cliente antigo.\nLista de origem: '+list+'.\nPacote ainda não revisado.':'Informação incompleta',completedStages:[],remainingStages:[],conditions:'unknown'}});
+const projects=[project('1','Finalização - Terça 10.11'),project('2','Finalização - Quinta 12.11'),project('3','Finalização - Sexta 13.11'),project('4','PALETA AGUARDANDO RETORNO'),project('5','Paleta de cor - Segunda 09.11'),project('6','DEMANDA QUINTA - ROBSON'),project('7','E-mail enviado'),project('8','E-mail enviado','Clean'),project('9',''),project('10','Lista nova do Trello'),{...project('11',''),transition:undefined}];
+projects[0].packageName='Branding';projects[0].transition.reviewedAt='2026-11-13T12:00:00Z';const snapshot=JSON.stringify(projects);
+const sectors=transitionSectors(projects,'Minimum'),finishing=sectors.find(s=>s.id==='finishing');
+assert.equal(finishing.projects.length,3);assert.equal(finishing.lists.length,3);assert.equal(transitionOriginList(projects[0]),'Finalização - Terça 10.11');
+assert.deepEqual(sectors.find(s=>s.id==='palette-return').projects.map(p=>p.id),['4']);assert.deepEqual(sectors.find(s=>s.id==='palette').projects.map(p=>p.id),['5']);
+assert.equal(sectors.find(s=>s.id==='robson-thursday').projects[0].id,'6');assert.equal(sectors.find(s=>s.id==='unclassified').projects[0].id,'9');assert.equal(sectors.find(s=>s.title==='Lista nova do Trello').projects[0].id,'10');
+const ids=sectors.flatMap(s=>s.projects.map(p=>p.id));assert.equal(ids.length,9);assert.equal(new Set(ids).size,ids.length);assert.deepEqual(transitionSectors(projects,'Clean').flatMap(s=>s.projects.map(p=>p.id)),['8']);
+assert.equal(JSON.stringify(projects),snapshot);assert.equal(transitionMatches(projects[0],'finalizacao'),true);assert.equal(transitionMatches(projects[0],'CLIENTE 1'),true);assert.equal(transitionMatches(projects[0],'Branding'),false);
+assert.equal(transitionOriginList(project('x','PRÉVIA AGUARDANDO RETORNO')), 'PRÉVIA AGUARDANDO RETORNO');
+console.log('Transition sectors: original dated lists, separate waiting stages, agency isolation, no duplicates, fallback and unchanged review/data verified.');

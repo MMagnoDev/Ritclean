@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {existsSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+registerHooks({resolve(s,c,next){if(s.startsWith('.')){const u=new URL(s,c.parentURL);if(existsSync(fileURLToPath(u)+'.ts'))return {url:u.href+'.ts',shortCircuit:true};}return next(s,c);}});
+const {seedWorkspace,productionDelivery,metricActivities}=await import('../lib/model.ts');
+const {resetTestMetrics,resetReport,METRICS_START}=await import('../lib/metrics-reset.ts');
+const {executionAverages,executionTotals,monthlySpotlight,monthProduction,dailyProduction}=await import('../lib/performance.ts');
+const {applyTracking}=await import('../lib/day-tracking.ts');
+const {createMonthlySnapshot}=await import('../lib/monthly-history.ts');
+const {dailyTimeSummaries}=await import('../lib/daily-time.ts');
+let w=seedWorkspace();const at='2026-11-10T12:00:00.000Z';
+w.activities=[44,43.65,15].map((n,i)=>{let a={...structuredClone(w.activities[0]),id:'a'+i,scheduled:'2026-11-10',logs:[{id:'l'+i,at,minutes:n,kind:'initial',ownerId:'rafael',note:'Cronômetro'}],status:'ready',decisions:[{type:'approved',at,feedback:''}]};a.deliveries=[productionDelivery(a,at)];return a;});
+const other={...structuredClone(w.activities[0]),id:'other',ownerId:'robson',logs:[{id:'test',at,minutes:500,ownerId:'robson',kind:'initial',note:'teste'}],timer:{at,kind:'initial'}};other.deliveries=[productionDelivery(other,at)];w.activities.push(other);w.workDays=[{id:'test',ownerId:'robson',day:'2026-11-10',startedAt:at,segments:[]}];
+const before=structuredClone(w);let reset=resetTestMetrics(w);
+assert.equal(resetReport(reset).retainedSeconds,6159);assert.equal(resetReport(reset).retainedCount,3);assert.equal(resetReport(reset).idealMinutes,180);assert.equal(resetReport(reset).runningTimers,0);assert.deepEqual(reset.projects,before.projects);assert.deepEqual(reset.activities.map(a=>[a.id,a.status,a.ownerId,a.deliveries?.map(d=>d.attachmentIds)]),before.activities.map(a=>[a.id,a.status,a.ownerId,a.deliveries?.map(d=>d.attachmentIds)]));assert.deepEqual(w,before);assert.equal(resetTestMetrics(reset),reset);assert.equal(reset.workDays.length,0);assert.equal(executionAverages(reset,'2026-11','robson').length,0);assert.equal(metricActivities(reset.activities,'all').flatMap(a=>a.decisions).length,0);
+assert.equal(monthlySpotlight(reset,'2026-11-12').status,'awaiting');assert.equal(monthProduction(reset,'rafael','2026-11','all','2026-11-30').level,null);assert.equal(monthProduction(reset,'robson','2026-11','all','2026-11-12').evaluatedDays,0);
+// Live production tomorrow counts; tests made today never count.
+let a=reset.activities[3];a.deliveries.push({...productionDelivery(a,'2026-11-12T22:00:00Z'),id:'test-today',productionKey:'test-today'});assert.equal(executionAverages(reset,'2026-11','robson').length,0);
+a.scheduled='2026-11-13';a.logs=[{id:'real',at:'2026-11-13T15:00:00Z',minutes:30,ownerId:'robson',kind:'initial',note:'Cronômetro'}];a.deliveries.push({...productionDelivery(a,'2026-11-13T15:00:00Z'),id:'real',productionKey:'real',productionMinutes:60});assert.equal(monthlySpotlight(reset,'2026-11-13').winners[0].id,'robson');assert.equal(dailyProduction(reset,'robson','2026-11-13','all','2026-11-13').produced,60);
+let leader=reset.activities[0];leader.status='todo';leader.scheduled='2026-11-13';const started=applyTracking(reset,{type:'startActivity',id:leader.id,confirmedName:'Rafael'},undefined,'2026-11-13T14:00:00Z');assert.ok(started.activities[0].timer);assert.equal(started.workDays.length,0);assert.throws(()=>applyTracking(reset,{type:'startDay',ownerId:'rafael',confirmedName:'Rafael'}),/sem controle de jornada/);assert.ok(!dailyTimeSummaries(started,Date.parse('2026-11-13T14:10:00Z')).rafael);
+const closed=createMonthlySnapshot(reset,1,'2026-11',new Date('2026-12-01T03:05:00Z'));assert.equal(closed.spotlight.winners[0].id,'robson');assert.equal(closed.designers.find(p=>p.id==='rafael').production.level,null);assert.equal(closed.designers.find(p=>p.id==='rafael').execution.actualTotal,102.65);
+const wrong=structuredClone(before);wrong.activities[0].deliveries[0].executionMinutes=90;assert.throws(()=>resetTestMetrics(wrong),/Reset não aplicado/);
+console.log('Reset verified: 6159s / 180m preserved, fail-closed guard, idempotence, projects/files intact, test exclusion, Nov 13 boundary, leader project timer and no grade/spotlight, monthly history.');
