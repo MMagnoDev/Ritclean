@@ -1,6 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Crown, KeyRound, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Crown, KeyRound, Plus, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import type { AuthUser, PermissionFlag, UserRole } from '../lib/auth';
 
 const PERMISSION_LABELS: Array<{ key: PermissionFlag; label: string }> = [
@@ -21,6 +21,9 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
   const [showCreate, setShowCreate] = useState(false);
   const [resetTarget, setResetTarget] = useState<AuthUser | null>(null);
   const [resetBusy, setResetBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const abortRef = useRef<AbortController | null>(null);
 
   const isCeo = currentUser?.role === 'ceo';
@@ -54,6 +57,17 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
       abortRef.current?.abort();
     };
   }, [load]);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (statusFilter === 'active' && !u.active) return false;
+      if (statusFilter === 'inactive' && u.active) return false;
+      if (q && !`${u.name} ${u.email}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [users, search, roleFilter, statusFilter]);
 
   if (!isCeo) return null;
 
@@ -176,10 +190,38 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <span className="subtle-pill">Total de contas: {users.length}</span>
-        <span className="subtle-pill">Supervisores: {supervisorCount}</span>
-        <span className="subtle-pill">Colaboradores: {collaboratorCount}</span>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <span className="subtle-pill">Total de contas: {users.length}</span>
+          <span className="subtle-pill">Supervisores: {supervisorCount}</span>
+          <span className="subtle-pill">Colaboradores: {collaboratorCount}</span>
+        </div>
+        <div className="board-controls" style={{ flexWrap: 'wrap' }}>
+          <div className="search-input">
+            <Search size={16} />
+            <input
+              aria-label="Buscar usuário por nome ou e-mail"
+              placeholder="Buscar nome ou e-mail…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select aria-label="Filtrar por cargo" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as 'all' | UserRole)}>
+            <option value="all">Todos os cargos</option>
+            <option value="ceo">CEO</option>
+            <option value="supervisor">Supervisor</option>
+            <option value="collaborator">Colaborador</option>
+          </select>
+          <select
+            aria-label="Filtrar por status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+          >
+            <option value="all">Todos os status</option>
+            <option value="active">Contas ativas</option>
+            <option value="inactive">Contas desativadas</option>
+          </select>
+        </div>
       </div>
 
       {showCreate && (
@@ -248,6 +290,23 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
 
       {loading && !users.length ? (
         <p>Carregando contas cadastradas…</p>
+      ) : !filteredUsers.length ? (
+        <div style={{ padding: '18px 0' }}>
+          <p className="muted">
+            Nenhum usuário encontrado com os filtros atuais.{' '}
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => {
+                setSearch('');
+                setRoleFilter('all');
+                setStatusFilter('all');
+              }}
+            >
+              Limpar filtros
+            </button>
+          </p>
+        </div>
       ) : (
         <div className="table-wrap">
           <table>
@@ -263,7 +322,7 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {filteredUsers.map((u) => {
                 const isSelfCeo = u.role === 'ceo';
                 const isSupervisor = u.role === 'supervisor';
                 const disabled = isSelfCeo || busyId === u.id;
