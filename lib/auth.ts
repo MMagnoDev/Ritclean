@@ -30,7 +30,7 @@ export class AuthError extends Error {
 
 export function hasPermission(user: AuthUser | null | undefined, perm: PermissionFlag): boolean {
   if (!user || !user.active) return false;
-  if (user.role === 'ceo') return true;
+  if (user.role === 'ceo' || user.role === 'supervisor') return true;
   return !!user[perm];
 }
 

@@ -15,6 +15,7 @@ export type View =
   | 'payments'
   | 'analysis'
   | 'trash'
+  | 'admin'
   | 'security'
   | 'intake'
   | 'deliveries'
