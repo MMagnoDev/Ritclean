@@ -1,5 +1,5 @@
 import { repairDecemberProduction } from './december-production-repair.ts';
-import { seedWorkspace, upgradeWorkspace, expireTrash, type Workspace } from './model';
+import { isHolding, seedWorkspace, upgradeWorkspace, expireTrash, type Workspace } from './model';
 import { getMemoryStore } from './memory-store';
 import { deleteBlob, getSupabaseAdmin } from './supabase';
 
@@ -26,7 +26,14 @@ export async function archiveWorkspace(id: string, data: Workspace, version: num
 
 function initialProductionWorkspace(): Workspace {
   const base = seedWorkspace();
-  return { ...base, projects: [], activities: [], events: [] };
+  return {
+    ...base,
+    people: base.people.filter(isHolding),
+    projects: [],
+    activities: [],
+    events: [],
+    settings: { ...base.settings, owners: [] },
+  };
 }
 
 export async function readWorkspace(): Promise<{ workspace: Workspace; version: number }> {
