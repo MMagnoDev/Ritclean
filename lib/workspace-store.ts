@@ -24,12 +24,17 @@ export async function archiveWorkspace(id: string, data: Workspace, version: num
   }, { onConflict: 'id', ignoreDuplicates: true });
 }
 
+function initialProductionWorkspace(): Workspace {
+  const base = seedWorkspace();
+  return { ...base, projects: [], activities: [], events: [] };
+}
+
 export async function readWorkspace(): Promise<{ workspace: Workspace; version: number }> {
   const sb = getSupabaseAdmin();
   if (!sb) {
     const store = getMemoryStore();
     if (!store.workspace) {
-      store.workspace = { data: seedWorkspace(), version: 1 };
+      store.workspace = { data: initialProductionWorkspace(), version: 1 };
     }
     const previous = store.workspace.data;
     const upgraded = upgradeWorkspace(previous);
@@ -59,7 +64,7 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
 
     if (!row) {
       await sb.from('workspaces').upsert(
-        { id: 'main', data: seedWorkspace(), version: 1, updated_at: new Date().toISOString() },
+        { id: 'main', data: initialProductionWorkspace(), version: 1, updated_at: new Date().toISOString() },
         { onConflict: 'id', ignoreDuplicates: true },
       );
       continue;
