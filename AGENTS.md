@@ -1,11 +1,29 @@
 # RitClean — manutenção autorizada
 
-Depois de publicar uma alteração solicitada pelo usuário, atualize a cópia de
-configurações no Drive seguindo docs/configuration-backup-runbook.md e o builder
-scripts/configuration_backup.py. Faça a cópia do commit publicado e das
-configurações correntes, datada e verificada, preservando as versões anteriores.
-O destino autorizado é exclusivamente a pasta de configurações
-12x1qsI6e9aMhjLuu-HfMBO_0gsvCxsxD dentro do backup
-1FUIqFARIio0BaQYTeWrP_UXJCjBvAQIi. Não copie segredos nem dados operacionais.
-Não declare backup concluído antes da verificação do Drive e do ponteiro final.
-A rotina horária existente é contingência; não criar automações duplicadas.
+## Arquitetura atual
+- **Aplicação:** Next.js 16 (App Router) + React 19 + TypeScript, hospedada na **Vercel** (`ritclean.vercel.app`).
+- **Repositório:** `https://github.com/MMagnoDev/Ritclean.git` (branch `main`).
+- **Banco, Auth e Storage:** **Supabase** (Postgres com RLS estrito, Supabase Auth e bucket privado `ritclean-files`).
+
+## Regras obrigatórias de segurança e código
+1. **Zero segredos no frontend:** nunca usar prefixo `NEXT_PUBLIC_` ou `VITE_` para expor `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, tokens ou e-mails no navegador.
+2. **RLS estrito (default-deny):** todas as tabelas em `public` devem manter `ENABLE` e `FORCE ROW LEVEL SECURITY`, `REVOKE ALL FROM PUBLIC, anon, authenticated` e política `deny_all_client_access`. Todo acesso ao banco passa exclusivamente pelas rotas `/api/*` no servidor via `getSupabaseAdmin()`.
+3. **Isolamento do cliente Auth:** nunca chamar `signInWithPassword`, `refreshSession` ou `exchangeCodeForSession` na instância singleton `getSupabaseAdmin()`; usar sempre `createSupabaseAuthClient()` para não sobrescrever o contexto `service_role` em memória.
+4. **Hierarquia RBAC:**
+   - **CEO (`ceo`):** acesso total ao sistema e ao **Painel Admin** exclusivo (`/api/users`).
+   - **Supervisor (`supervisor`):** acesso total de edição, movimentação, remoção, clientes/comercial e financeiro, **sem** permissão para elevar privilégios ou acessar `/api/users` e o Painel Admin.
+   - **Colaborador (`collaborator`):** acesso operacional conforme privilégios concedidos pelo CEO.
+
+## Verificação antes de publicar
+Antes de fazer `git commit` e `git push` para `origin main`:
+- `npm run typecheck`
+- `npx eslint . --quiet --ignore-pattern dist --ignore-pattern .next`
+- `npm run build`
+
+## Cópia de configurações no Google Drive (quando integração estiver ativa)
+Quando houver integração ativa com o Google Drive neste ambiente:
+- Atualize a cópia datada e verificada do commit publicado e das configurações correntes seguindo `docs/configuration-backup-runbook.md` e `scripts/configuration_backup.py`, preservando as versões anteriores.
+- Destino autorizado exclusivo: pasta de configurações `12x1qsI6e9aMhjLuu-HfMBO_0gsvCxsxD` dentro de `1FUIqFARIio0BaQYTeWrP_UXJCjBvAQIi`.
+- Nunca copie segredos (`.env`, chaves, tokens) nem dados operacionais/clientes neste pacote.
+- Nunca declare o backup do Drive como concluído se a integração não estiver conectada ou sem verificação final dos arquivos e do ponteiro.
+- Não criar automações duplicadas caso exista rotina horária externa ativa.

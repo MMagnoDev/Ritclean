@@ -1,37 +1,61 @@
-# RitClean · Gestão de projetos
+# RitClean · Gestão de Projetos e Produção Criativa
 
-Painel privado de gestão criativa para Minimum & Clean, desenvolvido em português.
+Painel privado de gestão criativa, comercial e financeira para **Agência Clean & Minimum**, desenvolvido em português com **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Vercel** e **Supabase** (Postgres, Auth e Storage).
 
-## Experiência
-- Visão geral em quadro ou lista, filtros por colaborador, cliente e etapa.
-- Planejamento semanal, cadastro e edição de colaboradores e capacidade semanal.
-- Jornada de logotipo/prévia, paleta, apresentação, artes, social media, site e consultoria.
-- Aprovar conclui a etapa e cria a próxima conforme os padrões configurados.
-- Solicitar alteração exige feedback, preserva a etapa e acrescenta uma rodada.
-- Cronômetro por pessoa, pausa ao enviar à aprovação e registro manual de tempo.
-- Métricas mensais calculadas dos registros e exportação CSV.
+---
 
-## Persistência
-D1 (`DB`), tabela `workspaces`, com versão para controle otimista de concorrência.
-O espaço usa Rafael, Magno, Robson, Gabriel e Murillo, com o cliente inicial texte atribuído ao Rafael. A configuração 2 substitui a demonstração uma única vez e arquiva o snapshot anterior em workspace_archives.
-POST valida comandos e atualiza por compare-and-swap. Após setupVersion 2, nenhuma reinicialização é executada.
-A publicação fica privada para o proprietário; abas de colaboradores não são controles de acesso. Convites e permissões individuais ainda não foram implementados.
+## Stack e Infraestrutura Atual
+- **Frontend & API:** Next.js 16 (`app/`) com rotas de API server-side (`app/api/**`) e componentes modulares (`components/`).
+- **Hospedagem & Deploy:** **Vercel** (`ritclean.vercel.app`), integrada ao repositório `https://github.com/MMagnoDev/Ritclean.git` (branch `main`).
+- **Banco de Dados, Autenticação e Arquivos:** **Supabase**
+  - **Postgres** com `ENABLE` e `FORCE ROW LEVEL SECURITY`, `REVOKE ALL FROM PUBLIC, anon, authenticated` e política explícita `deny_all_client_access` em todas as tabelas (todo acesso ao banco ocorre exclusivamente pelo servidor via `getSupabaseAdmin()`).
+  - **Supabase Auth** gerenciado via cookies `HttpOnly`, `SameSite=Strict` e `Secure` em HTTPS (`/api/auth/*`), usando `createSupabaseAuthClient()` isolado para login/refresh/recuperação de senha.
+  - **Supabase Storage** no bucket privado `ritclean-files` para anexos de briefing e entregas.
 
-## Estrutura
-- `app/dashboard.tsx`: interface e navegação.
-- `app/globals.css`: sistema visual responsivo.
-- `lib/model.ts`: modelos, configuração inicial, regras de transição e métricas.
-- `app/api/workspace/route.ts`: leitura e comandos com persistência.
-- `db/schema.ts` e `drizzle/`: esquema e migrações versionadas.
-- `tests/workflow.test.mjs`: testes das regras críticas.
+---
 
-## Verificação
-`node --experimental-strip-types tests/workflow.test.mjs`
-`node node_modules/typescript/bin/tsc --noEmit`
-Utilizar os helpers de Sites para build e publicação. A migração de demonstração é somente de esquema; os dados são inicializados pela aplicação.
+## Autenticação, Hierarquia (RBAC) e Painel Admin
+- **Login, Cadastro e Redefinição de Senha (`/login`):**
+  - O primeiro usuário cadastrado assume automaticamente o cargo **`ceo`** (via trigger `handle_first_ceo()` no Postgres). Os demais cadastros entram como **`collaborator`** (Colaborador).
+  - Suporte a recuperação de senha por e-mail (`/api/auth/forgot-password` e `/api/auth/reset-password`) e troca de senha logada na aba **Segurança e backup**.
+- **Níveis de Acesso:**
+  - **CEO (`ceo`):** acesso irrestrito a todo o sistema + acesso exclusivo ao **Painel Admin** no menu lateral (oculto para Supervisores e Colaboradores). No Painel Admin (`/api/users`), o CEO pode:
+    - Criar novos usuários diretamente (definindo cargo inicial);
+    - Elevar Colaboradores a **Supervisores** ou rebaixá-los;
+    - Conceder/revogar privilégios individuais (`can_edit`, `can_move`, `can_delete`, `can_manage_clients`, `can_view_financial`);
+    - Ativar/desativar contas, redefinir senhas de usuários e remover contas.
+  - **Supervisor (`supervisor`):** acesso operacional completo — pode editar projetos/equipe, mover etapas, excluir/restaurar cards e anexos, gerenciar clientes/comercial e acessar o financeiro — **exceto** acessar o Painel Admin ou elevar privilégios.
+  - **Colaborador (`collaborator`):** acesso operacional às suas atividades e às permissões individuais liberadas pelo CEO.
 
-## Briefing e arquivos
-Briefing textual por cliente, anexos do briefing e entregas vinculadas à atividade. Os arquivos usam R2 (`BUCKET`) e metadados D1. Upload individual de até 50 MiB, até 20 arquivos por seleção, nomes repetidos preservados como entradas distintas. Downloads autenticados pelo acesso privado do Site, em modo attachment com nosniff e sandbox. Os anexos de uma etapa não são movidos ao aprovar.
+---
+
+## Variáveis de Ambiente (Servidor)
+Configurar na Vercel e no `.env` local (nunca usar prefixo `NEXT_PUBLIC_` ou `VITE_`):
+- `SUPABASE_URL`: URL do projeto Supabase.
+- `SUPABASE_SERVICE_ROLE_KEY`: chave secreta `service_role` / `sb_secret_` usada apenas no servidor.
+
+---
+
+## Estrutura Principal
+- `app/login/page.tsx`: tela de login, cadastro e recuperação de senha.
+- `app/api/auth/*`: endpoints de sessão (`login`, `register`, `logout`, `me`, `forgot-password`, `reset-password`).
+- `app/api/users/route.ts`: API administrativa exclusiva do CEO (`GET`, `POST`, `PATCH`, `DELETE`).
+- `app/api/workspace/route.ts`: leitura e mutação concorrente do workspace com validação RBAC.
+- `components/dashboard.tsx` e `components/*`: interface principal, quadros, métricas, comercial, financeiro, lixeira e **Painel Admin** (`components/user-permissions.tsx`).
+- `lib/supabase.ts` e `lib/auth.ts`: clientes Supabase (`getSupabaseAdmin` / `createSupabaseAuthClient`) e regras de autorização (`hasPermission`, `isManager`, `requireCeo`, `requirePermission`).
+- `docs/`: runbooks e especificações operacionais (incluindo `docs/configuration-backup-runbook.md` e `docs/backup-runbook.md`).
+
+---
+
+## Comandos de Desenvolvimento e Verificação
+- `npm run dev` — servidor local de desenvolvimento.
+- `npm run typecheck` — verificação TypeScript (`tsc --noEmit`).
+- `npm run lint` — verificação ESLint.
+- `npm run build` — build de produção (`next build --webpack`).
+
+---
+
+## Regras de Negócio e Histórico Operacional
 
 ## Production and support workflow
 
