@@ -19,6 +19,16 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   return g[CLIENT_KEY]!;
 }
 
+export function createSupabaseAuthClient(): SupabaseClient | null {
+  const url = typeof process !== 'undefined' ? process.env.SUPABASE_URL : undefined;
+  const key = typeof process !== 'undefined' ? process.env.SUPABASE_SERVICE_ROLE_KEY : undefined;
+  if (!url || !key) return null;
+
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
+
 export async function putBlob(key: string, bytes: Uint8Array, contentType = 'application/octet-stream') {
   const sb = getSupabaseAdmin();
   if (!sb) {

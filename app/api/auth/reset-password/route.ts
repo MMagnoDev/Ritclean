@@ -1,5 +1,5 @@
 import { clearSessionCookies, getAuthUser } from '../../../../lib/auth';
-import { getSupabaseAdmin } from '../../../../lib/supabase';
+import { createSupabaseAuthClient, getSupabaseAdmin } from '../../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 const baseHeaders = { 'Cache-Control': 'private, no-store' };
@@ -10,7 +10,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Origem não permitida.' }, { status: 403, headers: baseHeaders });
   }
   const sb = getSupabaseAdmin();
-  if (!sb) {
+  const authSb = createSupabaseAuthClient();
+  if (!sb || !authSb) {
     return Response.json({ error: 'Supabase não configurado no servidor.' }, { status: 503, headers: baseHeaders });
   }
   try {
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
       }
       targetUserId = data.user.id;
     } else if (code) {
-      const { data, error } = await sb.auth.exchangeCodeForSession(code);
+      const { data, error } = await authSb.auth.exchangeCodeForSession(code);
       if (error || !data.user) {
         return Response.json(
           { error: 'Código de recuperação inválido ou expirado. Solicite um novo.' },
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
       if (!currentPassword) {
         return Response.json({ error: 'Informe sua senha atual.' }, { status: 400, headers: baseHeaders });
       }
-      const { error: verifyErr } = await sb.auth.signInWithPassword({
+      const { error: verifyErr } = await authSb.auth.signInWithPassword({
         email: user.email,
         password: currentPassword,
       });

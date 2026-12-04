@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from '../../../../lib/supabase';
+import { createSupabaseAuthClient, getSupabaseAdmin } from '../../../../lib/supabase';
 import { sessionCookies, type AuthUser } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Origem não permitida.' }, { status: 403, headers: baseHeaders });
   }
   const sb = getSupabaseAdmin();
-  if (!sb) {
+  const authSb = createSupabaseAuthClient();
+  if (!sb || !authSb) {
     return Response.json({ error: 'Supabase não configurado no servidor.' }, { status: 503, headers: baseHeaders });
   }
   try {
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Informe e-mail e senha.' }, { status: 400, headers: baseHeaders });
     }
 
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    const { data, error } = await authSb.auth.signInWithPassword({ email, password });
     if (error || !data.session || !data.user) {
       return Response.json({ error: 'E-mail ou senha inválidos.' }, { status: 401, headers: baseHeaders });
     }

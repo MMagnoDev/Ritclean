@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from '../../../../lib/supabase';
+import { createSupabaseAuthClient, getSupabaseAdmin } from '../../../../lib/supabase';
 import { sessionCookies, type AuthUser } from '../../../../lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,8 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Origem não permitida.' }, { status: 403, headers: baseHeaders });
   }
   const sb = getSupabaseAdmin();
-  if (!sb) {
+  const authSb = createSupabaseAuthClient();
+  if (!sb || !authSb) {
     return Response.json({ error: 'Supabase não configurado no servidor.' }, { status: 503, headers: baseHeaders });
   }
   try {
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Não foi possível criar o perfil do usuário.' }, { status: 500, headers: baseHeaders });
     }
 
-    const { data: signedIn, error: signInError } = await sb.auth.signInWithPassword({ email, password });
+    const { data: signedIn, error: signInError } = await authSb.auth.signInWithPassword({ email, password });
     if (signInError || !signedIn.session) {
       return Response.json({ user: profile }, { status: 201, headers: baseHeaders });
     }

@@ -1,4 +1,4 @@
-import { getSupabaseAdmin } from './supabase';
+import { createSupabaseAuthClient, getSupabaseAdmin } from './supabase';
 
 export type UserRole = 'ceo' | 'supervisor' | 'collaborator';
 export type PermissionFlag = 'can_edit' | 'can_move' | 'can_delete' | 'can_manage_clients' | 'can_view_financial';
@@ -90,7 +90,10 @@ export async function getAuthSession(
   }
 
   if (!userId && refreshToken) {
-    const { data, error } = await sb.auth.refreshSession({ refresh_token: refreshToken });
+    const authSb = createSupabaseAuthClient();
+    const { data, error } = authSb
+      ? await authSb.auth.refreshSession({ refresh_token: refreshToken })
+      : { data: { user: null, session: null }, error: new Error('Supabase não configurado') };
     if (!error && data.user && data.session) {
       userId = data.user.id;
       refreshedCookies = sessionCookies(
