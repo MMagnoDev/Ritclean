@@ -288,6 +288,46 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
         </p>
       )}
 
+      {users.some((u) => !u.active) && (
+        <div
+          className="security-alert"
+          style={{ display: 'grid', gap: 10, marginBottom: 18 }}
+          role="status"
+        >
+          <strong>
+            Aguardando aprovação de acesso ({users.filter((u) => !u.active).length})
+          </strong>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {users
+              .filter((u) => !u.active)
+              .map((u) => (
+                <div
+                  key={u.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span>
+                    <strong>{u.name}</strong> · {u.email}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busyId === u.id}
+                    onClick={() => updateUser(u.id, { active: true }, `Acesso de ${u.name} aprovado!`)}
+                  >
+                    Aprovar acesso
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
       {loading && !users.length ? (
         <p>Carregando contas cadastradas…</p>
       ) : !filteredUsers.length ? (
@@ -366,13 +406,25 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
                       </td>
                     ))}
                     <td>
-                      <input
-                        type="checkbox"
-                        aria-label={'Conta ativa para ' + u.name}
-                        checked={u.active}
-                        disabled={disabled}
-                        onChange={(e) => updateUser(u.id, { active: e.target.checked })}
-                      />
+                      {!u.active ? (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={{ padding: '6px 10px', fontSize: 12 }}
+                          disabled={disabled}
+                          onClick={() => updateUser(u.id, { active: true }, `Acesso de ${u.name} aprovado!`)}
+                        >
+                          Aprovar
+                        </button>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          aria-label={'Conta ativa para ' + u.name}
+                          checked={u.active}
+                          disabled={disabled}
+                          onChange={(e) => updateUser(u.id, { active: e.target.checked })}
+                        />
+                      )}
                     </td>
                     <td>
                       {isSelfCeo ? (
