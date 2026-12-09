@@ -2,7 +2,7 @@ import {dateKey,required,validDate,PACKAGES,weekStart,shiftDate,uid} from './mod
 export const SALES_TEAM=[{id:'raquel',name:'Raquel',role:'Líder comercial'},{id:'gustavo',name:'Gustavo',role:'Vendedor'},{id:'mariana',name:'Mariana',role:'Vendedora'},{id:'stefanie',name:'Stefanie',role:'Vendedora'}];
 export const CREDIT_BASE_PERCENT=5;
 export type Fee={installments:number;percent:number;fixedCents:number};
-export type SaleDocument={key:string;name:string;size:number;mime:string;at:string};
+export type SaleDocument={key:string;name:string;size:number;mime:string;at:string;url?:string;notApplicable?:boolean};
 export type SaleDocuments={contract?:SaleDocument;receipt?:SaleDocument;creditReceipt?:SaleDocument};
 export type SaleDocumentsExemption={policy:'existing-sales-2026-11-25';at:string;reason:string};
 export type MonthlyAdjustment={amountCents:number;registeredGrossCents:number;targetGrossCents:number;at:string;reason:string;basis?:'gross'|'net';registeredNetCents?:number;targetNetCents?:number;netConversion?:{version:1;at:string;previousAmountCents:number;baselineSaleIds:string[];baselineGrossCents:number;baselineNetCents:number;baselineFeeCents:number;reason:string}};

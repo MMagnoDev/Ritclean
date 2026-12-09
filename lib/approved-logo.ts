@@ -1,7 +1,7 @@
 import type {Command,Workspace} from './model';
 import {parseDestination} from './movement';
 
-export type ApprovedLogo={id:string;name:string;activityId:string;confirmedAt:string;confirmedBy:string};
+export type ApprovedLogo={id:string;name:string;url?:string;notApplicable?:boolean;activityId:string;confirmedAt:string;confirmedBy:string};
 export function requiresApprovedLogo(w:Workspace,c:Command){
  if(c.type==='approve'||c.type==='nextStep'&&c.result==='approved')return true;
  if(c.type!=='moveCard')return false;

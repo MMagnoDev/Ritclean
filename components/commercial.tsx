@@ -38,7 +38,7 @@ export function DepositBadge({sale}:{sale:Sale}){
 }
 export function DocumentLinks({sale:s}:{sale:Sale}){
  const required=saleRequiresDocuments(s);
- return <div className="sale-document-links">{!required&&<span className="sale-document-exemption">Liberado · registro anterior</span>}{saleDocumentKinds.map(k=>s.documents?.[k]?<a key={k} href={'/api/commercial/documents/'+s.id+'/'+k}>{saleDocumentLabel(k,s.method==='mixed')}</a>:required&&k!=='creditReceipt'?<span key={k}>{saleDocumentLabel(k,s.method==='mixed')} pendente</span>:null)}</div>;
+ return <div className="sale-document-links">{!required&&<span className="sale-document-exemption">Liberado · registro anterior</span>}{saleDocumentKinds.map(k=>{const doc=s.documents?.[k];if(!doc)return required&&k!=='creditReceipt'?<span key={k}>{saleDocumentLabel(k,s.method==='mixed')} pendente</span>:null;if(doc.notApplicable)return <span key={k}>{saleDocumentLabel(k,s.method==='mixed')}: Não se aplica</span>;if(doc.url)return <a key={k} href={safeHref(doc.url,'#')} target="_blank" rel="noreferrer">{saleDocumentLabel(k,s.method==='mixed')} (Drive)</a>;return <a key={k} href={'/api/commercial/documents/'+s.id+'/'+k}>{saleDocumentLabel(k,s.method==='mixed')}</a>;})}</div>;
 }
 export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:Sale|null;day:string;busy:boolean;documentsOnly?:boolean;close:()=>void;save:(c:Record<string,unknown>,f:FormData)=>Promise<void>}){
  const {leader}=useLeadership();
@@ -47,7 +47,9 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
  const [pix,setPix]=useState(s?.pixCents?String(s.pixCents/100):''),[hasDeposit,setHasDeposit]=useState(!!s?.depositCents);
  const grossCents=Math.round(Number(gross)*100),pixCents=Math.round(Number(pix)*100);
  const [selectedDocuments,setSelectedDocuments]=useState({contract:false,receipt:false,creditReceipt:false});
- const documentsRequired=saleRequiresDocuments(s??undefined),confirmDocuments=documentsRequired||Object.values(selectedDocuments).some(Boolean);
+ const [docLinks,setDocLinks]=useState({contract:s?.documents?.contract?.url??'',receipt:s?.documents?.receipt?.url??'',creditReceipt:s?.documents?.creditReceipt?.url??''});
+ const [docNA,setDocNA]=useState({contract:!!s?.documents?.contract?.notApplicable,receipt:!!s?.documents?.receipt?.notApplicable,creditReceipt:!!s?.documents?.creditReceipt?.notApplicable});
+ const documentsRequired=saleRequiresDocuments(s??undefined),confirmDocuments=documentsRequired||Object.values(selectedDocuments).some(Boolean)||Object.values(docLinks).some(v=>!!v.trim())||Object.values(docNA).some(Boolean);
  const amounts=saleAmounts(grossCents,method,installments,Math.min(pixCents,grossCents));
  const mixed=method==='mixed';
  const documentFields=<fieldset className="business-wide sale-documents">
@@ -56,18 +58,26 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
   <div className="sale-upload-grid">
    {(['receipt','creditReceipt','contract'] as const).filter(kind=>kind!=='creditReceipt'||mixed).map(kind=>{
     const existing=s?.documents?.[kind],required=kind!=='creditReceipt'&&documentsRequired&&!existing;
-    return <label key={kind}>{saleDocumentLabel(kind,mixed)}
-     <small>{existing?'Já anexado · selecione para substituir':required?'Obrigatório':'Opcional'}</small>
-     <input type="file" name={kind} aria-label={saleDocumentLabel(kind,mixed)} accept=".pdf,.jpg,.jpeg,.png,.webp"
-      required={required} disabled={busy} onChange={e=>{const selected=!!e.currentTarget.files?.[0]?.size;setSelectedDocuments(current=>({...current,[kind]:selected}));}}/>
-    </label>;
+    const isNA=docNA[kind],linkVal=docLinks[kind];
+    return <div key={kind} style={{display:'grid',gap:'6px'}}>
+     <strong>{saleDocumentLabel(kind,mixed)}</strong>
+     <small>{existing?(existing.notApplicable?'Marcado como Não se aplica':existing.url?'Link do Drive salvo':'Já anexado · substitua se necessário'):required?'Obrigatório':'Opcional'}</small>
+     <input type="url" name={kind+'Link'} value={linkVal} disabled={busy||isNA} placeholder="https://drive.google.com/..." aria-label={'Link de '+saleDocumentLabel(kind,mixed)}
+      onChange={e=>{const val=e.target.value;setDocLinks(c=>({...c,[kind]:val}));if(val)setDocNA(c=>({...c,[kind]:false}));}}/>
+     <input type="hidden" name={kind+'NotApplicable'} value={isNA?'on':''}/>
+     <button type="button" className={'btn '+(isNA?'dark':'')} disabled={busy} onClick={()=>{const next=!isNA;setDocNA(c=>({...c,[kind]:next}));if(next)setDocLinks(c=>({...c,[kind]:''}));}}>{isNA?'✓ Não se aplica':'Não se aplica'}</button>
+     <details><summary style={{cursor:'pointer',fontSize:'12px'}}>Ou anexar arquivo (até 4 MB)</summary>
+      <input style={{marginTop:'6px'}} type="file" name={kind} aria-label={saleDocumentLabel(kind,mixed)} accept=".pdf,.jpg,.jpeg,.png,.webp"
+       required={required&&!isNA&&!linkVal.trim()} disabled={busy||isNA} onChange={e=>{const selected=!!e.currentTarget.files?.[0]?.size;setSelectedDocuments(current=>({...current,[kind]:selected}));if(selected){setDocLinks(c=>({...c,[kind]:''}));setDocNA(c=>({...c,[kind]:false}));}}}/>
+     </details>
+    </div>;
    })}
   </div>
-  <p className="field-help">PDF, JPG, PNG ou WebP, até 20 MB por arquivo.</p>
-  {confirmDocuments&&<label className="business-check"><input type="checkbox" name="documentsConfirmed" required/>Confirmo que os documentos anexados correspondem a este cliente.</label>}
+  <p className="field-help">Recomendado: cole o link do Google Drive ou marque &ldquo;Não se aplica&rdquo; para não gastar dados.</p>
+  {confirmDocuments&&<label className="business-check"><input type="checkbox" name="documentsConfirmed" required/>Confirmo que os documentos/links informados correspondem a este cliente.</label>}
  </fieldset>;
  return <section className="panel business-panel commercial-sale-form"><div className="business-section-head"><div><span className="eyebrow">{documentsOnly?'DOCUMENTOS DO CLIENTE':'REGISTRO COMERCIAL'}</span><h2>{documentsOnly?s?.client:s?'Editar venda':'Registrar venda fechada'}</h2></div><button className="btn" disabled={busy} onClick={close}>Cancelar</button></div>
- <form className="business-form" onSubmit={async e=>{e.preventDefault();setError('');const f=new FormData(e.currentTarget),files=new FormData();for(const k of saleDocumentKinds){const file=f.get(k);if(file instanceof File&&file.size){if(file.size>20*1024*1024){setError('Cada documento pode ter até 20 MB.');return;}files.set(k,file);}f.delete(k);}const c={...Object.fromEntries(f),type:documentsOnly?'attachSaleDocuments':'saveSale',sellerId:responsible,method,installments,hasDeposit:hasDeposit?'yes':'no',balancePaid:f.get('balancePaid')==='on',documentsConfirmed:f.get('documentsConfirmed')==='on',...(s?{id:s.id}:{})};await save(c,files);}}>
+ <form className="business-form" onSubmit={async e=>{e.preventDefault();setError('');const f=new FormData(e.currentTarget),files=new FormData();for(const k of saleDocumentKinds){const file=f.get(k);if(file instanceof File&&file.size){if(file.size>4*1024*1024){setError('Arquivo acima de 4 MB. Suba no Google Drive e cole o link.');return;}files.set(k,file);}f.delete(k);const lk=f.get(k+'Link');if(typeof lk==='string'&&lk.trim())files.set(k+'Link',lk.trim());f.delete(k+'Link');const na=f.get(k+'NotApplicable');if(na==='on')files.set(k+'NotApplicable','on');f.delete(k+'NotApplicable');}const c={...Object.fromEntries(f),type:documentsOnly?'attachSaleDocuments':'saveSale',sellerId:responsible,method,installments,hasDeposit:hasDeposit?'yes':'no',balancePaid:f.get('balancePaid')==='on',documentsConfirmed:f.get('documentsConfirmed')==='on',...(s?{id:s.id}:{})};await save(c,files);}}>
  {!documentsOnly&&<>
  <div className="business-wide commercial-form-title"><h3>Cliente e venda</h3><p>Pacote, valor e condições acordadas são obrigatórios.</p></div>
  <label>Data da venda<input type="date" name="day" required max={dateKey()} defaultValue={s?.day??day}/></label><label>Empresa<select name="agency" required defaultValue={s?.agency??''}><option value="">Selecione</option><option>Clean</option><option>Minimum</option></select></label>
