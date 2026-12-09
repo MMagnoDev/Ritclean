@@ -75,7 +75,7 @@ export function applyMoveCommand(previous:Workspace,c:Command,actorId?:string):W
   Object.assign(target,fields);
   // Decisions are recorded before an assignment changes, so quality attribution
   // remains with the person who produced the material being evaluated.
-  if(result==='changes')target.decisions.push({type:'changes',at,feedback:note,ownerId:existing?.ownerId??ownerId,destination:{kind:'revision',stage,ownerId,due,scheduled,...(target.customProcess?{taskName:target.customProcess.name}:{}),...(service?{serviceId:service.serviceId}:{})}});
+  if(result==='changes'){delete target.completionLink;delete target.completionLinkNotApplicable;target.decisions.push({type:'changes',at,feedback:note,ownerId:existing?.ownerId??ownerId,destination:{kind:'revision',stage,ownerId,due,scheduled,...(target.customProcess?{taskName:target.customProcess.name}:{}),...(service?{serviceId:service.serviceId}:{})}});}
   stopTimer(target,at);snapshotOwners(target);
   if(destination.kind==='resend'&&(!existing||existing.workKind!=='resend'||['ready','review','approved','archived'].includes(existing.status)))target.resendCount=(target.resendCount??0)+1;
   if(existing&&existing.status==='ready'&&result==='none'&&destination.kind!=='resend'){const returned=existing.deliveries?.at(-1);if(returned&&!returned.sentAt)returned.returnedAt=at;}

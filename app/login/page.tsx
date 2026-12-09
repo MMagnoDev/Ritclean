@@ -86,8 +86,16 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await r.json()) as { error?: string };
+      const data = (await r.json()) as { error?: string; pendingApproval?: boolean; message?: string };
       if (!r.ok) throw new Error(data.error || 'Não foi possível autenticar.');
+      if (data.pendingApproval) {
+        setMode('login');
+        setPassword('');
+        setConfirmation('');
+        setNotice(data.message || 'Cadastro realizado. Aguarde a ativação da sua conta pelo CEO.');
+        setBusy(false);
+        return;
+      }
       window.location.href = '/';
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha na autenticação.');

@@ -36,6 +36,20 @@ function initialProductionWorkspace(): Workspace {
   };
 }
 
+export async function readWorkspaceVersion(): Promise<number | null> {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    return getMemoryStore().workspace?.version ?? null;
+  }
+  const { data, error } = await sb
+    .from('workspaces')
+    .select('version')
+    .eq('id', 'main')
+    .maybeSingle<{ version: number }>();
+  if (error || !data) return null;
+  return data.version;
+}
+
 export async function readWorkspace(): Promise<{ workspace: Workspace; version: number }> {
   const sb = getSupabaseAdmin();
   if (!sb) {

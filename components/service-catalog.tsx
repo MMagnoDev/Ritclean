@@ -53,7 +53,7 @@ export function ServiceSummary({a}:{a:Activity}){
   const component=a.serviceComponents?.find(c=>c.id===item.id);
   return <div key={item.id}><span>{item.quantity} × {component?.label??ART_ITEMS.find(art=>art.id===item.id)?.label}</span>{component&&<b>{hours(componentMinutes(component))}</b>}</div>;
  })}</div>:(a.serviceComponents?.length??0)>1&&<div className="service-components">{a.serviceComponents!.map(c=><div key={c.id}><span>{c.label}</span><b>{hours(c.minutes)}</b></div>)}</div>}
- <small>Produção creditada ao concluir o trabalho com o arquivo anexado.</small></section>;
+ <small>Produção creditada ao concluir o trabalho com o link do Drive ou “Não se aplica”.</small></section>;
 }
 export function CreateActivityForm({w,selectedPerson,week,close,mutate,busy,queuedByDefault=false}:{queuedByDefault?:boolean;w:Workspace;selectedPerson:string;week:string;close:()=>void;mutate:Mutate;busy:boolean}){
  const [service,setService]=useState('preview_full'),[items,setItems]=useState<ArtSelection[]>([]),[queued,setQueued]=useState(queuedByDefault),[owner,setOwner]=useState(selectedPerson==='all'?stageDefaults(w,0).ownerId:selectedPerson);

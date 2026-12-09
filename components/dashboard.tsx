@@ -3,7 +3,8 @@ import {minimumWeeklyCapacity} from '../lib/production-goals';
 import {productionStartBlock} from '../lib/production-day';
 import {ProductionAttentionBanner} from './production-attention';
 import {productionWeek,productionWeekRows,type ProductionWeekRow} from '../lib/production-week';
-import {executionAverages,executionTotals} from '../lib/performance';
+import {executionAverages,executionTotals,monthProduction} from '../lib/performance';
+import {dailyWorkedSeconds} from '../lib/daily-time';
 import {CollapsibleWorkCard} from './collapsible-work-card';
 
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
@@ -16,8 +17,10 @@ import {NewClients} from './new-clients';
 import {PaymentAgenda} from './payment-agenda';
 import {ClientTransition} from './client-transition';
 import {ChangePasswordPanel,UserPermissionsPanel} from './user-permissions';
-import {PinCenter,usePermissions} from './pin-center';
-import {dailyMotivation} from './operation-confirm';
+import {hasPermission} from '../lib/auth';
+import {PinCenter} from './pin-center';
+import {dailyMotivation,OperationConfirm} from './operation-confirm';
+import {needsNoteAcknowledgement} from '../lib/important-notes';
 import {ContractEditor} from './project-contract';
 import {ActivityTimer} from './activity-timer';
 import {TimeAuditPanel} from './time-audit';
@@ -53,9 +56,20 @@ import { WorkflowPulse, DeliveryActions, FlowCenter, Intake, ProjectJourney, Mat
 
 const nav = [{id:'alerts',label:'Alertas da liderança',icon:AlertCircle},{id:'commercial',label:'Comercial',icon:ShoppingBag},{id:'new-clients',label:'Clientes novos',icon:Users},{id:'transition',label:'Transição de clientes',icon:FolderClock},{id:'payments',label:'Pagamentos',icon:CalendarDays},{id:'overview',label:'Visão geral',icon:LayoutDashboard},{id:'week',label:'Minha semana',icon:CalendarDays},{id:'intake',label:'Entrada e próximas',icon:Inbox},{id:'deliveries',label:'Central de entregas',icon:Send},{id:'projects',label:'Projetos',icon:FolderKanban},{id:'metrics',label:'Métricas',icon:ChartNoAxesCombined},{id:'journey-report',label:'Relatório de jornada',icon:CalendarDays},{id:'analysis',label:'Planilha e cronograma',icon:Clock3},{id:'team',label:'Equipe',icon:Users},{id:'trash',label:'Lixeira',icon:Trash2},{id:'admin',label:'Painel Admin',icon:Crown},{id:'security',label:'Segurança e backup',icon:ShieldCheck}] as const;
 
+function defaultPersonForUser(d: DashboardData | null): string {
+  const user = d?.access?.user;
+  if (!d?.workspace || !user || user.role !== 'collaborator' || d.access?.leader) return 'all';
+  const userName = user.name.trim().toLowerCase();
+  const match =
+    d.workspace.people.find((p) => !isHolding(p) && p.authUserId === user.id) ??
+    d.workspace.people.find((p) => !isHolding(p) && p.name.trim().toLowerCase() === userName) ??
+    d.workspace.people.find((p) => !isHolding(p) && userName.startsWith(p.name.trim().toLowerCase() + ' '));
+  return match?.id ?? 'all';
+}
+
 function DashboardContent({initialData=null,openSaleRegistration=false}:{initialData?:DashboardData|null;openSaleRegistration?:boolean}){
  const [openSaleForm,setOpenSaleForm]=useState(openSaleRegistration);
- const [data,setData]=useState<DashboardData|null>(initialData),[error,setError]=useState(''),[busy,setBusy]=useState(false),[view,setView]=useState<View>(openSaleRegistration?'commercial':'week'),[person,setPerson]=useState('all'),[search,setSearch]=useState(''),[stage,setStage]=useState('all'),[week,setWeek]=useState(()=>weekStart(dateKey(),true)),[month,setMonth]=useState(()=>dateKey().slice(0,7)),[task,setTask]=useState<string|null>(null),[create,setCreate]=useState(false),[personModal,setPersonModal]=useState<Person|'new'|null>(null),[toast,setToast]=useState<{text:string;error?:boolean}|null>(null),[mobile,setMobile]=useState(false),[help,setHelp]=useState(false),[boardMode,setBoardMode]=useState<'board'|'list'>('board');
+ const [data,setData]=useState<DashboardData|null>(initialData),[error,setError]=useState(''),[busy,setBusy]=useState(false),[view,setView]=useState<View>(openSaleRegistration?'commercial':'week'),[person,setPerson]=useState(()=>defaultPersonForUser(initialData)),[search,setSearch]=useState(''),[stage,setStage]=useState('all'),[week,setWeek]=useState(()=>weekStart(dateKey(),true)),[month,setMonth]=useState(()=>dateKey().slice(0,7)),[task,setTask]=useState<string|null>(null),[create,setCreate]=useState(false),[personModal,setPersonModal]=useState<Person|'new'|null>(null),[toast,setToast]=useState<{text:string;error?:boolean}|null>(null),[mobile,setMobile]=useState(false),[help,setHelp]=useState(false),[boardMode,setBoardMode]=useState<'board'|'list'>('board');
  const [weekReference,setWeekReference]=useState(()=>dateKey());
  const reporting=productionWeek(weekReference);
  const selectBoardWeek=(monday:string)=>{
@@ -63,7 +77,6 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
    setWeek(monday);
    setWeekReference(monday===weekStart(dateKey(),true)?dateKey():shiftDate(monday,offset));
  };
- const {permissions}=usePermissions();
  const [motivation,setMotivation]=useState('');
  const [moveTask,setMoveTask]=useState<string|null>(null);
  const [accessDialog,setAccessDialog]=useState(false);const accessWaiters=useRef<((ok:boolean)=>void)[]>([]);
@@ -71,6 +84,8 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  useEffect(()=>{dataRef.current=data;},[data]);
  const currentUser=data?.access?.user??null;
  const leader=!!data?.access?.leader;
+ const canClients=hasPermission(currentUser,'can_manage_clients')||hasPermission(currentUser,'can_edit');
+ const canMove=hasPermission(currentUser,'can_move')||hasPermission(currentUser,'can_edit');
  const unlock=()=>new Promise<boolean>(resolve=>{accessWaiters.current.push(resolve);setAccessDialog(true);});
  const [taskTab,setTaskTab]=useState('activity');
  const [flowTab,setFlowTab]=useState<DeliveryBucket>('ready');
@@ -80,12 +95,65 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const openTask=(id:string,tab='activity')=>{if(tab==='move'&&!dataRef.current?.workspace.activities.find(a=>a.id===id)?.correction){setMoveTask(id);return;}setTaskTab(tab);setTask(id);};
  const lock=useRef(false);
  const loadAbort=useRef<AbortController|null>(null);
- const load=useCallback(async()=>{loadAbort.current?.abort();const ac=new AbortController();loadAbort.current=ac;try{const r=await fetch('/api/workspace',{cache:'no-store',signal:ac.signal});if(r.status===401){window.location.href='/login';return;}const d=await r.json() as DashboardData&{error?:string};if(!r.ok)throw new Error(d.error);setData(previous=>!previous||d.version>=previous.version?d:previous);setError('');}catch(e){if(e instanceof DOMException&&e.name==='AbortError')return;setError(e instanceof Error?e.message:'Não foi possível carregar.');}},[]);
- useEffect(()=>{const t=setTimeout(()=>{void load();},0);return()=>{clearTimeout(t);loadAbort.current?.abort();};},[load]);
- useEffect(()=>{const refresh=()=>{if(!lock.current&&document.visibilityState==='visible')load();};window.addEventListener('focus',refresh);const timer=setInterval(refresh,15000);return()=>{window.removeEventListener('focus',refresh);clearInterval(timer);};},[load]);
+ const lastLoadAt=useRef(0);
+ const autoSelectedPerson=useRef(!!initialData?.access?.user);
+ const load=useCallback(async(force=false)=>{
+  if(!force&&Date.now()-lastLoadAt.current<4000)return;
+  loadAbort.current?.abort();
+  const ac=new AbortController();
+  loadAbort.current=ac;
+  try{
+   const cur=dataRef.current;
+   const query=!force&&cur?.version?`?v=${cur.version}&r=${encodeURIComponent(cur.access?.user?.role??'')}`:'';
+   const r=await fetch('/api/workspace'+query,{cache:'no-store',signal:ac.signal});
+   lastLoadAt.current=Date.now();
+   if(r.status===401){window.location.href='/login';return;}
+   if(r.status===304){setError('');return;}
+   const d=await r.json().catch(()=>({})) as DashboardData&{error?:string};
+   if(!r.ok)throw new Error(d.error||'Não foi possível carregar.');
+   setData(previous=>!previous||d.version>=previous.version?d:previous);
+   if(!autoSelectedPerson.current&&d.access?.user){autoSelectedPerson.current=true;const nextPerson=defaultPersonForUser(d);if(nextPerson!=='all')setPerson(nextPerson);}
+   setError('');
+  }catch(e){
+   if(e instanceof DOMException&&e.name==='AbortError')return;
+   setError(e instanceof Error?e.message:'Não foi possível carregar.');
+  }
+ },[]);
+ useEffect(()=>{const t=setTimeout(()=>{void load(true);},0);return()=>{clearTimeout(t);loadAbort.current?.abort();};},[load]);
+ useEffect(()=>{
+  const refresh=()=>{if(!lock.current&&document.visibilityState==='visible')void load();};
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  const timer=setInterval(refresh,30000);
+  return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);clearInterval(timer);};
+ },[load]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(null),5000);return()=>clearTimeout(t);}},[toast]);
  const [fileRequest,setFileRequest]=useState(0);
- const mutate:Mutate=async(command,message='Alterações salvas.')=>{if(lock.current||!data)return false;lock.current=true;setBusy(true);try{const r=await fetch('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:dataRef.current?.version,command})});if(r.status===401){window.location.href='/login';return false;}const d=await r.json() as DashboardData&{error?:string;code?:string;activityId?:string;openedActivityId?:string};if(d.workspace)setData(previous=>!previous||d.version>=previous.version?{workspace:d.workspace,version:d.version,access:d.access,spotlight:d.spotlight}:previous);if(!r.ok){if(d.code==='attachment_required'&&d.activityId){setTask(d.activityId);setTaskTab('files');setFileRequest(n=>n+1);}throw new Error(d.error);}if(command.type==='moveCard'&&d.workspace){const targetId=d.openedActivityId??d.workspace.movements?.at(-1)?.targetId;if(targetId){setTask(targetId);setTaskTab('activity');}}if(currentUser&&currentUser.role!=='ceo'&&['startDay','startActivity','timer'].includes(command.type)){const key='motivation:'+currentUser.name+':'+dateKey();if(!sessionStorage.getItem(key)){sessionStorage.setItem(key,'1');setMotivation(dailyMotivation(currentUser.name,dateKey()));}}setToast({text:message});return true;}catch(e){setToast({text:e instanceof Error?e.message:'Não foi possível salvar.',error:true});return false;}finally{lock.current=false;setBusy(false);}};
+ const [pendingOperation,setPendingOperation]=useState<{command:Command;done:(c:Command|null)=>void}|null>(null);
+ const needsOperationConfirm=(command:Command)=>{
+  const current=dataRef.current?.workspace;
+  if(!current)return false;
+  const act=command.id?current.activities.find(a=>a.id===command.id&&!a.deleted):undefined;
+  const proj=act?current.projects.find(p=>p.id===act.projectId):undefined;
+  const ownerId=String(command.ownerId??act?.ownerId??'');
+  const starting=command.type==='startActivity'||(command.type==='timer'&&!act?.timer);
+  if(command.type==='startDay')return !command.confirmedName;
+  if(starting)return !command.confirmedName||(!!act&&needsNoteAcknowledgement(proj,ownerId)&&command.notesRead!==true);
+  if(command.type==='pauseActivity'||(command.type==='timer'&&!!act?.timer))return !command.reason;
+  if(command.type==='endBreak')return command.returnConfirmed!==true;
+  return false;
+ };
+ const mutate:Mutate=async(command,message='Alterações salvas.')=>{
+  if(lock.current||!data)return false;
+  let finalCommand=command;
+  if(needsOperationConfirm(command)){
+   const confirmed=await new Promise<Command|null>(resolve=>{
+    setPendingOperation({command,done:c=>{setPendingOperation(null);resolve(c);}});
+   });
+   if(!confirmed)return false;
+   finalCommand=confirmed;
+  }
+  lock.current=true;setBusy(true);try{const r=await fetch('/api/workspace',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:dataRef.current?.version,command:finalCommand})});if(r.status===401){window.location.href='/login';return false;}const d=await r.json() as DashboardData&{error?:string;code?:string;activityId?:string;openedActivityId?:string};if(d.workspace)setData(previous=>!previous||d.version>=previous.version?{workspace:d.workspace,version:d.version,access:d.access,spotlight:d.spotlight}:previous);if(!r.ok){if(d.code==='attachment_required'&&d.activityId){setTask(d.activityId);setTaskTab('activity');setFileRequest(n=>n+1);}throw new Error(d.error);}if(finalCommand.type==='moveCard'&&d.workspace){const targetId=d.openedActivityId??d.workspace.movements?.at(-1)?.targetId;if(targetId){setTask(targetId);setTaskTab('activity');}}if(currentUser&&currentUser.role!=='ceo'&&['startDay','startActivity','timer'].includes(finalCommand.type)){const key='motivation:'+currentUser.name+':'+dateKey();if(!sessionStorage.getItem(key)){sessionStorage.setItem(key,'1');setMotivation(dailyMotivation(currentUser.name,dateKey()));}}setToast({text:message});return true;}catch(e){setToast({text:e instanceof Error?e.message:'Não foi possível salvar.',error:true});return false;}finally{lock.current=false;setBusy(false);}};
  const finishAccess=async(ok:boolean)=>{if(ok)await load();setAccessDialog(false);accessWaiters.current.splice(0).forEach(resolve=>resolve(ok));};
  const logout=async()=>{if(busy)return;loadAbort.current?.abort();setBusy(true);try{await fetch('/api/auth/logout',{method:'POST'});window.location.href='/login';}finally{setBusy(false);}};
  const allData=data?.workspace;
@@ -100,7 +168,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const weekTasks=production.filter(a=>a.scheduled>=week&&a.scheduled<=shiftDate(week,6));
  const weekAll=filtered.filter(a=>a.scheduled>=reporting.from&&a.scheduled<=reporting.to);
  const weeklyRows=useMemo(()=>{
-   if(!leader||!w||!['overview','week','team'].includes(view))return [];
+   if(!w||(!leader&&view!=='team')||!['overview','week','team'].includes(view))return [];
    if(view==='team'||(stage==='all'&&pageFilter==='all'&&!search))return productionWeekRows(w,weekReference);
    const activities=w.activities.filter(a=>(stage==='all'||a.stage===Number(stage))&&(pageFilter==='all'||w.projects.find(p=>p.id===a.projectId)?.agency===pageFilter)&&(!search||(w.projects.find(p=>p.id===a.projectId)?.name+' '+activityLabel(a)).toLowerCase().includes(search.toLowerCase())));
    return productionWeekRows({...w,activities,planTotals:undefined},weekReference,Date.now(),new Set(activities.map(a=>a.id)));
@@ -112,7 +180,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const openReport=(id:string,day:string)=>{setReportOwner(id);setReportDay(day);go('journey-report');};
  const showTabs=['overview','week','projects','metrics','analysis','intake','deliveries'].includes(view);
  const roleLabel=currentUser?.role==='ceo'?'CEO':currentUser?.role==='supervisor'?'Supervisor':'Colaborador';
- return <LeadershipContext.Provider value={{leader,unlock}}><div className={'app-shell '+(leader?'leader-mode':'team-mode')}>
+ return <PinCenter user={currentUser}><LeadershipContext.Provider value={{leader,unlock}}><div className={'app-shell '+(leader?'leader-mode':'team-mode')}>
   {mobile&&<div className="sidebar-scrim" onClick={()=>setMobile(false)}/>}
   <aside className={'sidebar'+(mobile?' open':'')}>
    <button className="brand" onClick={()=>go('overview')} aria-label="RitClean início"><span className="brand-mark"><i/><i/><i/><i/></span>RitClean<span className="brand-dot">.</span></button>
@@ -124,16 +192,16 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
   <div className="app-main">
    <header className="topbar"><div className="breadcrumbs"><button type="button" className="icon-btn mobile-only" onClick={()=>setMobile(true)} aria-label="Abrir menu"><Menu size={21}/></button><span>Workspace</span><ChevronRight size={14}/><strong>{nav.find(n=>n.id===view)?.label||'Processos'}</strong></div><div className="topbar-right"><span className="demo-label"><span/>{roleLabel}</span><span className="divider"/><span className="save-state">{busy?<LoaderCircle size={14} className="spin"/>:error?<AlertCircle size={15}/>:<CheckCheck size={15}/>}<span>{busy?'Salvando…':error?'Sincronização pendente':'Salvo automaticamente'}</span></span><button type="button" disabled={busy} className="btn access-switch" onClick={logout}>Sair</button></div></header>
    <main>
-    <div className="page-heading"><div><div className="eyebrow">{view==='overview'?'PAINEL DE CONTROLE':view==='metrics'?'PRODUÇÃO & QUALIDADE':view==='settings'?'DO BRIEFING À ENTREGA':view==='admin'?'ADMINISTRAÇÃO DO CEO':'GESTÃO CRIATIVA'}</div><h1>{title}</h1><p>{subtitle}</p></div>{!['journey-report','alerts','new-clients','commercial','transition','payments','settings','trash','admin','security'].includes(view)&&<button className="btn primary" onClick={async()=>{if(leader||permissions.clients||view!=='team'&&permissions.move||await unlock()){view==='team'?setPersonModal('new'):setCreate(true);}}}><Plus size={18}/>{view==='team'?'Novo colaborador':'Nova atividade'}</button>}</div>
-    {error&&!w?<div className="load-error"><AlertCircle/><h3>{error}</h3><button className="btn" onClick={load}>Tentar novamente</button></div>:!w?<div className="skeleton-wrap"><div className="skeleton tabs-skeleton"/><div className="stats-grid">{[0,1,2,3].map(n=><div className="skeleton metric-skeleton" key={n}/>)}</div><div className="skeleton board-skeleton"/></div>:<>
-    {error&&<div className="sync-warning"><AlertCircle size={15}/>Não foi possível atualizar o painel. Os dados abaixo podem estar desatualizados.<button onClick={load}>Tentar novamente</button></div>}
+    <div className="page-heading"><div><div className="eyebrow">{view==='overview'?'PAINEL DE CONTROLE':view==='metrics'?'PRODUÇÃO & QUALIDADE':view==='settings'?'DO BRIEFING À ENTREGA':view==='admin'?'ADMINISTRAÇÃO DO CEO':'GESTÃO CRIATIVA'}</div><h1>{title}</h1><p>{subtitle}</p></div>{!['journey-report','alerts','new-clients','commercial','transition','payments','settings','trash','admin','security'].includes(view)&&(view!=='team'||leader)&&<button className="btn primary" onClick={async()=>{if(leader||canClients||view!=='team'&&canMove||await unlock()){view==='team'?setPersonModal('new'):setCreate(true);}}}><Plus size={18}/>{view==='team'?'Novo colaborador':'Nova atividade'}</button>}</div>
+    {error&&!w?<div className="load-error"><AlertCircle/><h3>{error}</h3><button className="btn" onClick={()=>void load(true)}>Tentar novamente</button></div>:!w?<div className="skeleton-wrap"><div className="skeleton tabs-skeleton"/><div className="stats-grid">{[0,1,2,3].map(n=><div className="skeleton metric-skeleton" key={n}/>)}</div><div className="skeleton board-skeleton"/></div>:<>
+    {error&&<div className="sync-warning"><AlertCircle size={15}/>Não foi possível atualizar o painel. Os dados abaixo podem estar desatualizados.<button onClick={()=>void load(true)}>Tentar novamente</button></div>}
     {view==='overview'&&<DesignerSpotlight data={data?.spotlight}/>}
     {['overview','week'].includes(view)&&<ProductionAttentionBanner data={w.productionAttention} onPerson={setPerson}/>}
     {showTabs&&<div className="people-tabs"><button className={person==='all'?'selected':''} onClick={()=>setPerson('all')}><Users size={17}/>Todo o time<span className="tab-count">{w.people.filter(p=>!isHolding(p)).length}</span></button>{w.people.map(p=><button key={p.id} className={person===p.id?'selected':''} onClick={()=>setPerson(p.id)}><Avatar person={p} small/>{p.name.split(' ')[0]}<span className="tab-count">{w.activities.filter(a=>a.ownerId===p.id&&!isClosed(a)).length}</span></button>)}<button className="add-person-tab" title="Adicionar colaborador" onClick={async()=>{if(leader||await unlock())setPersonModal('new');}}><Plus size={17}/></button></div>}
     {['overview','week'].includes(view)&&<WorkflowPulse activities={filtered} w={w} open={kind=>{if(kind==='intake'){go('intake');}else{setFlowTab(kind);go('deliveries');}}}/>}
     {view==='alerts'&&(leader?<LeadershipAlerts w={w} busy={busy} mutate={mutate} open={openTask} plan={(id,day)=>{go('week');setPerson(id);setWeek(weekStart(day));setWeekReference(day);setPlanFocus(day);}}/>:<LeadershipGate/>)}
     {['overview','week'].includes(view)&&<DayControls key={person} w={w} person={person} mutate={mutate} busy={busy} open={openTask}/>}
-    {!leader&&['journey-report','metrics','analysis','team','settings','trash','transition','payments'].includes(view)&&<LeadershipGate/>}
+    {!leader&&['journey-report','metrics','analysis','settings','trash','transition','payments'].includes(view)&&<LeadershipGate/>}
     {view==='commercial'&&<CommercialPanel openRegistration={openSaleForm}/>}
     {view==='new-clients'&&<NewClients w={w} refresh={load}/>}
     {view==='payments'&&leader&&<PaymentAgenda/>}
@@ -155,7 +223,23 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
     {view==='journey-report'&&leader&&<JourneyReport w={allData!} owner={reportOwner} day={reportDay} setOwner={setReportOwner} setDay={setReportDay}/>}
     {view==='analysis'&&leader&&<TimeAnalysis w={w} person={person} mutate={mutate} busy={busy} open={openTask}/>}
     {view==='metrics'&&leader&&<Metrics openReport={openReport} activities={metricsFiltered} w={w} month={month} setMonth={setMonth} person={person} setStage={setStage} stage={stage} open={openTask} notify={text=>setToast({text})}/>}
-    {view==='team'&&leader&&<><div className="section-toolbar"><span className="muted">Seu time está cadastrado. Ajuste as funções e a capacidade semanal de cada pessoa.</span>{metricPicker}</div><div className="team-grid">{w.people.map(p=>{if(isHolding(p))return <article className={'team-card holding-team-card'} key={p.id}><Avatar person={p}/><h3>{p.name}</h3><p>Setor de espera · sem produção ou metas</p><strong>{w.projects.filter(project=>w.activities.some(a=>a.ownerId===p.id&&a.projectId===project.id)).length} projetos</strong><button className="btn full" onClick={()=>{setPerson(p.id);go('week');}}>Abrir setor <ArrowUpRight size={16}/></button></article>;const list=w.activities.filter(a=>a.ownerId===p.id),active=list.filter(a=>!isClosed(a)),weekly=weeklyRows.find(r=>r.person.id===p.id),plan=weekly?.planned??0,capacity=weekly?.capacity??0,fp=firstPass(metricActivities(w.activities,p.id),month);return <article className="team-card" key={p.id}><div className="team-card-head"><Avatar person={p}/><button className="icon-btn" title={'Editar '+p.name} onClick={()=>setPersonModal(p)}><Pencil size={16}/></button></div><h3>{p.name}</h3><p>{p.role}</p><div className="team-numbers"><div><b>{active.length}</b><span>atividades abertas</span></div><div><b>{fp.rate===null?'—':fp.rate+'%'}</b><span>aprovação de primeira</span></div></div><div className="workload-caption"><span>Planejado / capacidade no período</span><strong>{hours(plan)} / {hours(capacity)}</strong></div><div className="progress-track"><span style={{width:Math.min(100,capacity?plan/capacity*100:0)+'%',background:p.color}}/></div><button className="btn full" onClick={()=>{setPerson(p.id);go('week');}}>Ver semana <ArrowUpRight size={16}/></button><RemovePerson p={p} w={w} mutate={mutate} busy={busy}/></article>;})}</div></>}
+    {view==='team'&&(()=>{
+      const ownId=defaultPersonForUser(data);
+      const visiblePeople=leader?w.people:w.people.filter(p=>!isHolding(p)&&(ownId==='all'||p.id===ownId));
+      const groups=executionAverages(w,month,'all','all');
+      return <><div className="section-toolbar"><span className="muted">{leader?'Acompanhe a evolução, jornada diária, capacidade e controles de cada colaborador.':'Acompanhe sua evolução mensal, metas, jornada e controles.'}</span>{metricPicker}</div><div className="team-grid">{visiblePeople.map(p=>{
+        if(isHolding(p))return <article className={'team-card holding-team-card'} key={p.id}><Avatar person={p}/><h3>{p.name}</h3><p>Setor de espera · sem produção ou metas</p><strong>{w.projects.filter(project=>w.activities.some(a=>a.ownerId===p.id&&a.projectId===project.id)).length} projetos</strong><button className="btn full" onClick={()=>{setPerson(p.id);go('week');}}>Abrir setor <ArrowUpRight size={16}/></button></article>;
+        const list=w.activities.filter(a=>a.ownerId===p.id),active=list.filter(a=>!isClosed(a)),weekly=weeklyRows.find(r=>r.person.id===p.id),plan=weekly?.planned??0,capacity=weekly?.capacity??0,fp=firstPass(metricActivities(w.activities,p.id),month);
+        const monthly=monthProduction(w,p.id,month,'all'),level=isLeader(p)?null:monthly.level??monthly.partialLevel;
+        const exec=executionTotals(groups.filter(g=>g.ownerId===p.id));
+        const daySum=w.dailySummaries?.[p.id],openDay=activeDay(w,p.id);
+        const running=w.activities.find(a=>a.ownerId===p.id&&a.timer&&!a.deleted);
+        const paused=openDay?.segments.at(-1)?.kind==='break'&&!openDay.segments.at(-1)?.endedAt;
+        const workedMin=daySum?Math.round(dailyWorkedSeconds(daySum)/60):0;
+        const dayState=isLeader(p)?'Liderança':openDay?(paused?'Em pausa':running?'Em execução':'Jornada aberta'):daySum?.closed?'Jornada encerrada':'Não iniciada';
+        return <article className="team-card" key={p.id}><div className="team-card-head"><Avatar person={p}/>{leader&&<button className="icon-btn" title={'Editar '+p.name} onClick={()=>setPersonModal(p)}><Pencil size={16}/></button>}</div><h3>{p.name}</h3><p>{p.role} · <strong>{isLeader(p)?'Líder':level?.label??'Sem graduação'}</strong></p><div className="team-numbers"><div><b>{active.length}</b><span>atividades abertas</span></div><div><b>{fp.rate===null?'—':fp.rate+'%'}</b><span>aprovação de primeira</span></div><div><b>{hours(monthly.produced)}</b><span>produzido no mês</span></div><div><b>{exec.efficiency===null?'—':Math.round(exec.efficiency)+'%'}</b><span>eficiência</span></div></div><div className="workload-caption"><span>Hoje: {dayState}{!isLeader(p)&&daySum?` · ${hours(workedMin)} trab. · ${hours(daySum.producedMinutes)}/${daySum.targetMinutes?hours(daySum.targetMinutes):'sem meta'}`:''}</span></div><div className="workload-caption"><span>Planejado / capacidade na semana</span><strong>{hours(plan)} / {hours(capacity)}</strong></div><div className="progress-track"><span style={{width:Math.min(100,capacity?plan/capacity*100:0)+'%',background:p.color}}/></div><div className="project-file-actions"><button className="btn" onClick={()=>{setPerson(p.id);go('week');}}>Ver semana <ArrowUpRight size={15}/></button>{leader&&!isLeader(p)&&<button className="btn" onClick={()=>openReport(p.id,dateKey())}>Jornada</button>}{leader&&<button className="btn" onClick={()=>{setPerson(p.id);go('metrics');}}>Métricas</button>}</div>{leader&&<RemovePerson p={p} w={w} mutate={mutate} busy={busy}/>}</article>;
+      })}</div></>;
+    })()}
     {view==='admin'&&currentUser?.role==='ceo'&&<UserPermissionsPanel currentUser={currentUser}/>}
     {view==='security'&&<><ChangePasswordPanel currentUser={currentUser}/><BackupPanel/></>}
     {view==='trash'&&leader&&allData&&<TrashView w={allData} mutate={mutate} busy={busy}/>}
@@ -171,8 +255,9 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
   {w&&personModal&&<PersonModal person={personModal} close={()=>setPersonModal(null)} mutate={mutate} busy={busy}/>}
   {help&&<Modal title="Seu time, no mesmo ritmo." subtitle="Um roteiro simples para explorar o espaço." onClose={()=>setHelp(false)}><div className="help-content">{[['1','Monte seu time','Na aba Equipe, ajuste os nomes, funções e horas disponíveis por semana.'],['2','Distribua as atividades','Crie o projeto e escolha página, etapa, responsável e datas. Distribua os cartões de segunda a sexta; as etiquetas mostram o status. Mudar o dia de trabalho preserva o prazo e o histórico.'],['3','Acompanhe a entrega','O colaborador usa Concluir trabalho. O material sai da produção e entra em Material pronto. Supervisores ou colaboradores autorizados usam Mover para registrar o envio ou escolher outro destino.'],['4','Aprove ou peça ajustes','No card, clique em Mover para escolher qualquer etapa ou setor, pular etapas e registrar o resultado do cliente. Apenas mover não conta como avaliação. Projeto finalizado encerra as entregas contratadas.'],['5','Aprenda com os números','As métricas separam aprovação na primeira entrega, rodadas de alteração e tempo de execução. A espera pelo cliente não entra no cronômetro.']].map(([n,t,d])=><div className="help-step" key={n}><span>{n}</span><div><h3>{t}</h3><p>{d}</p></div></div>)}<div className="info-box"><Sparkles size={19}/><span>O acesso usa contas individuais (CEO, Supervisor e Colaborador). Supervisores possuem permissão total de edição e remoção operacionais; somente o CEO acessa o Painel Admin para elevar cargos e conceder privilégios.</span></div></div></Modal>}
   {accessDialog&&<LeadershipDialog done={finishAccess}/>}
+  {w&&pendingOperation&&<OperationConfirm command={pendingOperation.command} w={w} currentUserName={currentUser?.name} done={pendingOperation.done}/>}
   {toast&&<div role="status" className={'toast'+(toast.error?' error':'')}><span>{toast.error?<AlertCircle size={19}/>:<CheckCircle2 size={19}/>}</span>{toast.text}<button onClick={()=>setToast(null)} aria-label="Fechar aviso"><X size={15}/></button></div>}
- </div></LeadershipContext.Provider>;
+ </div></LeadershipContext.Provider></PinCenter>;
 }
 
 function WeekPicker({week,setWeek}:{week:string;setWeek:(v:string)=>void}){return <div className="week-picker"><button title="Semana anterior" onClick={()=>setWeek(shiftDate(week,-7))}><ChevronLeft size={16}/></button><CalendarDays size={15}/><strong>{shortDate(week)} — {shortDate(shiftDate(week,4))}</strong><button title="Próxima semana" onClick={()=>setWeek(shiftDate(week,7))}><ChevronRight size={16}/></button><button className="today-btn" onClick={()=>setWeek(weekStart(dateKey(),true))}>Hoje</button></div>;}
@@ -212,4 +297,4 @@ function CreateModal(props:{queuedByDefault?:boolean;w:Workspace;selectedPerson:
 function PersonModal({person,close,mutate,busy}:{person:Person|'new';close:()=>void;mutate:Mutate;busy:boolean}){const p=person==='new'?null:person;return <Modal title={p?'Editar colaborador':'Mais uma pessoa no time.'} subtitle="Organize nomes, funções e disponibilidade." onClose={close}><form className="modal-form" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(await mutate({type:p?'editPerson':'addPerson',...(p?{id:p.id}:{}),...Object.fromEntries(f)},p?'Colaborador atualizado.':'Colaborador adicionado ao time.'))close();}}><label>Nome<input name="name" required maxLength={70} defaultValue={p?.name} placeholder="Nome do colaborador"/></label><label>Função<input name="role" required maxLength={90} defaultValue={p?.role} placeholder="Ex.: Designer de identidade visual"/></label><label>Capacidade semanal (horas)<input name="capacity" type="number" min={p&&isLeader(p)?1:minimumWeeklyCapacity(p?.id)} max="80" step=".5" required defaultValue={p?.capacity||40}/></label><p className="muted form-note">O cadastro cria a aba de trabalho do colaborador. Convites e acessos individuais serão configurados depois.</p><div className="form-footer"><button type="button" className="btn" onClick={close}>Cancelar</button><button className="btn primary" disabled={busy}>{busy?'Salvando…':p?'Salvar alterações':'Adicionar colaborador'}</button></div></form></Modal>;}
 function Settings(props:{w:Workspace;mutate:Mutate;busy:boolean}){return <CatalogSettingsPanel {...props}/>;}
 
-export default function Dashboard(props:{initialData?:DashboardData|null;openSaleRegistration?:boolean}){return <PinCenter><DashboardContent {...props}/></PinCenter>;}
+export default function Dashboard(props:{initialData?:DashboardData|null;openSaleRegistration?:boolean}){return <DashboardContent {...props}/>;}

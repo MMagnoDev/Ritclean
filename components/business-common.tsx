@@ -21,8 +21,8 @@ export function useBusiness<T>(path: string) {
     abortRef.current = ac;
     try {
       const r = await fetch(path, { cache: 'no-store', signal: ac.signal });
-      const v = (await r.json()) as { data: T; version: number; error?: string };
-      if (!r.ok) throw new Error(v.error);
+      const v = (await r.json().catch(() => ({}))) as { data: T; version: number; error?: string };
+      if (!r.ok) throw new Error(v.error || 'Não foi possível carregar.');
       setRecord((previous) => (previous && previous.version > v.version ? previous : v));
       setError('');
     } catch (e) {
@@ -54,10 +54,10 @@ export function useBusiness<T>(path: string) {
         method: 'POST',
         ...(files ? { body: files } : { headers: { 'Content-Type': 'application/json' }, body: payload }),
       });
-      const v = (await r.json()) as { data: T; version: number; error?: string };
+      const v = (await r.json().catch(() => ({}))) as { data: T; version: number; error?: string };
       if (!r.ok) {
         if (r.status === 409) await load();
-        throw new Error(v.error);
+        throw new Error(v.error || 'Não foi possível salvar.');
       }
       setRecord((previous) => (previous && previous.version > v.version ? previous : v));
       setNotice(message);

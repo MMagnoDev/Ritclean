@@ -8,7 +8,13 @@ import {dailyWorkedSeconds} from '../lib/daily-time';
 export function DailyTime({w,ownerId}:{w:Workspace;ownerId:string}){
  const summary=w.dailySummaries?.[ownerId],person=w.people.find(p=>p.id===ownerId);
  const [now,setNow]=useState(()=>Date.now());
- useEffect(()=>{if(!summary?.runningTimers&&!summary?.correctionTimers)return;const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id);},[summary?.asOf,summary?.runningTimers,summary?.correctionTimers]);
+ useEffect(()=>{
+  if(!summary?.runningTimers&&!summary?.correctionTimers)return;
+  const update=()=>{if(document.visibilityState==='visible')setNow(Date.now());};
+  const id=setInterval(update,1000);
+  document.addEventListener('visibilitychange',update);
+  return()=>{clearInterval(id);document.removeEventListener('visibilitychange',update);};
+ },[summary?.asOf,summary?.runningTimers,summary?.correctionTimers]);
  if(!summary||!person)return null;
  return <section className="daily-time-summary" aria-label="Resumo de hoje">
   <div className="daily-time-heading"><span><Sun size={16}/>Total do dia · {person.name}</span><small>{summary.day.split('-').slice(1).reverse().join('/')}</small></div>

@@ -1,3 +1,4 @@
+import { isAuthorizedManager } from '../../../../lib/auth';
 import { isBackupOwner, strictSameOrigin } from '../../../../lib/backups';
 import { leaderSession } from '../../../../lib/leadership';
 import { readWorkspace } from '../../../../lib/workspace-store';
@@ -10,7 +11,7 @@ export async function POST(r: Request) {
   const headers = { 'Cache-Control': 'private, no-store' };
   try {
     strictSameOrigin(r);
-    if (!isBackupOwner(r) && !(await leaderSession(r))) {
+    if (!isBackupOwner(r) && !(await isAuthorizedManager(r)) && !(await leaderSession(r))) {
       throw new PinError('Somente proprietário ou liderança autenticada.', 403);
     }
     const b = (await r.json()) as { action?: string };

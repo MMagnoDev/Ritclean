@@ -1,5 +1,5 @@
-import { createSupabaseAuthClient, getSupabaseAdmin } from '../../../../lib/supabase';
-import { sessionCookies, type AuthUser } from '../../../../lib/auth';
+import { getSupabaseAdmin } from '../../../../lib/supabase';
+import { checkRateLimit, clientIp } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 const baseHeaders = { 'Cache-Control': 'private, no-store' };
@@ -9,9 +9,15 @@ export async function POST(request: Request) {
   if (!origin || origin !== new URL(request.url).origin) {
     return Response.json({ error: 'Origem não permitida.' }, { status: 403, headers: baseHeaders });
   }
+  const limit = checkRateLimit(`register:${clientIp(request)}`, 5, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return Response.json(
+      { error: `Muitas tentativas de cadastro. Aguarde ${limit.retryAfterSeconds}s.` },
+      { status: 429, headers: baseHeaders },
+    );
+  }
   const sb = getSupabaseAdmin();
-  const authSb = createSupabaseAuthClient();
-  if (!sb || !authSb) {
+  if (!sb) {
     return Response.json({ error: 'Supabase não configurado no servidor.' }, { status: 503, headers: baseHeaders });
   }
   try {
@@ -47,27 +53,22 @@ export async function POST(request: Request) {
       return Response.json({ error: msg }, { status: 400, headers: baseHeaders });
     }
 
-    const { data: profile, error: profileError } = await sb
+    const { error: profileError } = await sb
       .from('profiles')
-      .insert({ id: created.user.id, email, name })
-      .select('id, email, name, role, can_edit, can_move, can_delete, can_manage_clients, can_view_financial, active')
-      .single<AuthUser>();
+      .insert({ id: created.user.id, email, name, role: 'collaborator', active: false });
 
-    if (profileError || !profile) {
+    if (profileError) {
       await sb.auth.admin.deleteUser(created.user.id).catch(() => {});
       return Response.json({ error: 'Não foi possível criar o perfil do usuário.' }, { status: 500, headers: baseHeaders });
     }
 
-    const { data: signedIn, error: signInError } = await authSb.auth.signInWithPassword({ email, password });
-    if (signInError || !signedIn.session) {
-      return Response.json({ user: profile }, { status: 201, headers: baseHeaders });
-    }
-
-    const headers = new Headers(baseHeaders);
-    for (const c of sessionCookies(request, signedIn.session.access_token, signedIn.session.refresh_token, signedIn.session.expires_in ?? 3600)) {
-      headers.append('Set-Cookie', c);
-    }
-    return Response.json({ user: profile }, { status: 201, headers });
+    return Response.json(
+      {
+        pendingApproval: true,
+        message: 'Cadastro realizado. Aguarde o CEO ativar sua conta no Painel Admin.',
+      },
+      { status: 201, headers: baseHeaders },
+    );
   } catch {
     return Response.json({ error: 'Falha ao cadastrar usuário.' }, { status: 400, headers: baseHeaders });
   }

@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from '../../../../lib/supabase';
+import { checkRateLimit, clientIp } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -7,6 +8,13 @@ export async function POST(request: Request) {
   const origin = request.headers.get('origin');
   if (!origin || origin !== new URL(request.url).origin) {
     return Response.json({ error: 'Origem não permitida.' }, { status: 403, headers });
+  }
+  const limit = checkRateLimit(`forgot:${clientIp(request)}`, 5, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return Response.json(
+      { error: `Muitas solicitações. Aguarde ${limit.retryAfterSeconds}s.` },
+      { status: 429, headers },
+    );
   }
   const sb = getSupabaseAdmin();
   if (!sb) {

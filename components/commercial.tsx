@@ -13,9 +13,10 @@ export function CommercialPanel({openRegistration=false}:{openRegistration?:bool
  const day=referenceDay??today,setDay=(value:string)=>setReferenceDay(value&&value!==today?value:null);
  const busyRef=useRef(api.busy);
  const editRef=useRef(edit);
+ const lastRefreshRef=useRef(0);
  useEffect(()=>{busyRef.current=api.busy;editRef.current=edit;},[api.busy,edit]);
  useEffect(()=>{
-  const refresh=()=>{setToday(dateKey());if(document.visibilityState==='visible'&&!busyRef.current&&!editRef.current)void api.load();};
+  const refresh=()=>{setToday(dateKey());if(document.visibilityState==='visible'&&!busyRef.current&&!editRef.current&&Date.now()-lastRefreshRef.current>=5000){lastRefreshRef.current=Date.now();void api.load();}};
   const interval=window.setInterval(refresh,60000);
   window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
   return ()=>{window.clearInterval(interval);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};

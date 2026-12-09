@@ -1,5 +1,6 @@
 import { createSupabaseAuthClient, getSupabaseAdmin } from '../../../../lib/supabase';
 import { sessionCookies, type AuthUser } from '../../../../lib/auth';
+import { checkRateLimit, clearRateLimit, clientIp } from '../../../../lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 const baseHeaders = { 'Cache-Control': 'private, no-store' };
@@ -22,10 +23,20 @@ export async function POST(request: Request) {
       return Response.json({ error: 'Informe e-mail e senha.' }, { status: 400, headers: baseHeaders });
     }
 
+    const rateKey = `login:${clientIp(request)}:${email}`;
+    const limit = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      return Response.json(
+        { error: `Muitas tentativas de login. Aguarde ${limit.retryAfterSeconds}s.` },
+        { status: 429, headers: baseHeaders },
+      );
+    }
+
     const { data, error } = await authSb.auth.signInWithPassword({ email, password });
     if (error || !data.session || !data.user) {
       return Response.json({ error: 'E-mail ou senha inválidos.' }, { status: 401, headers: baseHeaders });
     }
+    clearRateLimit(rateKey);
 
     const { data: profile } = await sb
       .from('profiles')

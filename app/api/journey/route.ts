@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+import { isAuthorizedManager } from '../../../lib/auth';
 import { journeyFeed, sheets } from '../../../lib/journey-feed';
 import { readBusiness } from '../../../lib/business-store';
 import { notifyJourney } from '../../../lib/journey-bridge';
@@ -13,14 +15,33 @@ function phone(v: string) {
   return local.length === 11 && local[2] === '9' ? local.slice(0, 2) + local.slice(3) : local;
 }
 
-export async function GET() {
+function hasValidJourneySecret(r: Request): boolean {
+  const secret = process.env.JOURNEY_SHARED_SECRET;
+  const auth = r.headers.get('authorization');
+  if (!secret || !auth?.startsWith('Bearer ')) return false;
+  const token = auth.slice(7);
+  const a = Buffer.from(token);
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function GET(r: Request) {
+  if (!hasValidJourneySecret(r) && !(await isAuthorizedManager(r))) {
+    return Response.json({ error: 'Acesso não autorizado.' }, { status: 401, headers });
+  }
   return Response.json(await journeyFeed(), { headers });
 }
 
 export async function POST(r: Request) {
-  const origin = r.headers.get('origin');
-  if (!origin || origin !== new URL(r.url).origin) {
-    return Response.json({ error: 'Origem inválida.' }, { status: 403 });
+  const validSecret = hasValidJourneySecret(r);
+  if (!validSecret) {
+    const origin = r.headers.get('origin');
+    if (!origin || origin !== new URL(r.url).origin) {
+      return Response.json({ error: 'Origem inválida.' }, { status: 403, headers });
+    }
+    if (!(await isAuthorizedManager(r))) {
+      return Response.json({ error: 'Acesso não autorizado.' }, { status: 401, headers });
+    }
   }
   try {
     const b = (await r.json()) as Record<string, unknown>;

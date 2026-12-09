@@ -143,3 +143,8 @@ export async function requirePermission(request: Request, perm: PermissionFlag):
   }
   return user;
 }
+
+export async function isAuthorizedManager(request: Request): Promise<boolean> {
+  const user = await getAuthUser(request);
+  return isManager(user);
+}

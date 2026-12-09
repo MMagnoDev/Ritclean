@@ -1,3 +1,4 @@
+import { isAuthorizedManager } from '../../../lib/auth';
 import { isBackupOwner, strictSameOrigin } from '../../../lib/backups';
 import { leaderSession } from '../../../lib/leadership';
 import { readWorkspace, writeWorkspace } from '../../../lib/workspace-store';
@@ -10,7 +11,7 @@ const headers = { 'Cache-Control': 'private, no-store' };
 export async function POST(r: Request) {
   try {
     strictSameOrigin(r);
-    if (!isBackupOwner(r) && !(await leaderSession(r))) {
+    if (!isBackupOwner(r) && !(await isAuthorizedManager(r)) && !(await leaderSession(r))) {
       return Response.json({ error: 'Somente proprietário ou liderança autenticada.' }, { status: 403, headers });
     }
     const b = (await r.json()) as Record<string, unknown>;

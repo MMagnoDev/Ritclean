@@ -1,3 +1,4 @@
+import { isAuthorizedManager } from '../../../lib/auth';
 import { resetExecutionMetrics } from '../../../lib/execution-cycle';
 import { isBackupOwner, strictSameOrigin } from '../../../lib/backups';
 import { leaderSession } from '../../../lib/leadership';
@@ -7,7 +8,7 @@ import { monthlySpotlight } from '../../../lib/performance';
 
 export const dynamic = 'force-dynamic';
 
-const allowed = async (r: Request) => isBackupOwner(r) || !!(await leaderSession(r));
+const allowed = async (r: Request) => isBackupOwner(r) || (await isAuthorizedManager(r)) || !!(await leaderSession(r));
 
 export async function GET(r: Request) {
   if (!(await allowed(r))) return Response.json({ error: 'Somente proprietário ou liderança autenticada.' }, { status: 403 });

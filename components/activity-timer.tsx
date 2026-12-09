@@ -6,7 +6,13 @@ import {activityClock,clockDuration} from '../lib/activity-clock';
 
 export function ActivityTimer({a,compact=false}:{a:Activity;compact?:boolean}){
  const [,tick]=useState(0);
- useEffect(()=>{if(!a.timer)return;const id=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(id);},[a.timer?.at]);
+ useEffect(()=>{
+  if(!a.timer)return;
+  const update=()=>{if(document.visibilityState==='visible')tick(n=>n+1);};
+  const id=setInterval(update,1000);
+  document.addEventListener('visibilitychange',update);
+  return()=>{clearInterval(id);document.removeEventListener('visibilitychange',update);};
+ },[a.timer]);
  const c=activityClock(a),label=a.timer?'Em execução':!inProduction(a)?'Aguardando próxima fase':c.elapsed?'Pausado':'Aguardando início';
  if(a.correction){
    const finished=!inProduction(a);

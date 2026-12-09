@@ -16,7 +16,7 @@ import { transitionCommand, transitionGuard } from '../../../lib/transition';
 import { removePerson } from '../../../lib/team-management';
 import { applyCommand, applyTrashCommand, applyUrgencyCommand, uid, isLeader, dateKey, type Command } from '../../../lib/model';
 import { SUPPORT_COMMANDS, applyMoveCommand } from '../../../lib/movement';
-import { readWorkspace as read, writeWorkspace } from '../../../lib/workspace-store';
+import { readWorkspace as read, readWorkspaceVersion, writeWorkspace } from '../../../lib/workspace-store';
 import { TEAM_COMMANDS, workspacePayload } from '../../../lib/leadership';
 import { TRACKING_COMMANDS, applyTracking, reconcileTracking, annotateGap, activeDay } from '../../../lib/day-tracking';
 import { completionAttachment, recordCompletionAttachment, AttachmentRequiredError } from '../../../lib/completion-attachments';
@@ -46,6 +46,15 @@ function toPayload(current: Awaited<ReturnType<typeof read>>, user: AuthUser) {
 export async function GET(request: Request) {
   try {
     const user = await requireAuth(request);
+    const params = new URL(request.url).searchParams;
+    const knownVersion = Number(params.get('v'));
+    const knownRole = params.get('r');
+    if (Number.isInteger(knownVersion) && knownVersion > 0 && (!knownRole || knownRole === user.role)) {
+      const currentVersion = await readWorkspaceVersion();
+      if (currentVersion === knownVersion) {
+        return new Response(null, { status: 304, headers });
+      }
+    }
     return Response.json(toPayload(await read(), user), { headers });
   } catch (e) {
     if (e instanceof AuthError) {
@@ -102,6 +111,19 @@ export async function POST(request: Request) {
 
     const activity = current.workspace.activities.find((a) => a.id === command.id && !a.deleted);
     const ownerId = command.ownerId ?? activity?.ownerId;
+    if (!isManager(user) && !management && ownerId) {
+      const targetPerson = current.workspace.people.find((p) => p.id === ownerId);
+      const userName = user.name.trim().toLowerCase();
+      const targetName = targetPerson?.name.trim().toLowerCase() ?? '';
+      const matchesPerson =
+        !!targetPerson &&
+        (targetPerson.authUserId === user.id ||
+          targetName === userName ||
+          userName.startsWith(targetName + ' '));
+      if (!matchesPerson) {
+        throw new AuthError('Você só pode registrar jornada e concluir atividades atribuídas a você.', 403);
+      }
+    }
     const starting = command.type === 'startActivity' || (command.type === 'timer' && !activity?.timer);
     const project = current.workspace.projects.find((p) => p.id === activity?.projectId);
     const noteConfirmation = starting && !!activity && needsNoteAcknowledgement(project, activity.ownerId);

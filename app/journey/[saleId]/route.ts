@@ -1,7 +1,14 @@
+import {AuthError, requireAuth} from '../../../lib/auth';
 import {readBusiness} from '../../../lib/business-store';
 import {withJourneyLinks} from '../../../lib/journey-bridge';
 export const dynamic='force-dynamic';
-export async function GET(_request:Request,{params}:{params:Promise<{saleId:string}>}){
+export async function GET(request:Request,{params}:{params:Promise<{saleId:string}>}){
+ try{
+  await requireAuth(request);
+ }catch(e){
+  if(e instanceof AuthError)return new Response(e.message,{status:e.status});
+  return new Response('Faça login para continuar.',{status:401});
+ }
  const {saleId}=await params;
  const {data}=await readBusiness('commercial');
  const sale=data.sales.find(s=>s.id===saleId);
