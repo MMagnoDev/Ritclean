@@ -1,5 +1,6 @@
 import { AuthError, requireCeo, type AuthUser, type UserRole } from '../../../lib/auth';
 import { getSupabaseAdmin } from '../../../lib/supabase';
+import { readWorkspace, syncCollaboratorsToWorkspace } from '../../../lib/workspace-store';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
@@ -90,6 +91,9 @@ export async function PATCH(request: Request) {
     if (error || !updated) {
       return Response.json({ error: 'Não foi possível atualizar o usuário.' }, { status: 400, headers });
     }
+    if (updated.active && updated.role === 'collaborator') {
+      await syncCollaboratorsToWorkspace(await readWorkspace());
+    }
     return Response.json({ user: updated }, { headers });
   } catch (e) {
     return Response.json(
@@ -164,6 +168,9 @@ export async function POST(request: Request) {
     if (profileError || !profile) {
       await sb.auth.admin.deleteUser(created.user.id).catch(() => {});
       return Response.json({ error: 'Não foi possível salvar o perfil do usuário.' }, { status: 500, headers });
+    }
+    if (profile.active && profile.role === 'collaborator') {
+      await syncCollaboratorsToWorkspace(await readWorkspace());
     }
 
     return Response.json({ user: profile }, { status: 201, headers });

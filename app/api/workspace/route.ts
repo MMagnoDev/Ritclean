@@ -16,7 +16,7 @@ import { transitionCommand, transitionGuard } from '../../../lib/transition';
 import { removePerson } from '../../../lib/team-management';
 import { applyCommand, applyTrashCommand, applyUrgencyCommand, uid, isLeader, dateKey, type Command } from '../../../lib/model';
 import { SUPPORT_COMMANDS, applyMoveCommand } from '../../../lib/movement';
-import { readWorkspace as read, readWorkspaceVersion, writeWorkspace } from '../../../lib/workspace-store';
+import { readWorkspace as read, readWorkspaceVersion, syncCollaboratorsToWorkspace, writeWorkspace } from '../../../lib/workspace-store';
 import { TEAM_COMMANDS, workspacePayload } from '../../../lib/leadership';
 import { TRACKING_COMMANDS, applyTracking, reconcileTracking, annotateGap, activeDay } from '../../../lib/day-tracking';
 import { completionAttachment, recordCompletionAttachment, AttachmentRequiredError } from '../../../lib/completion-attachments';
@@ -55,7 +55,9 @@ export async function GET(request: Request) {
         return new Response(null, { status: 304, headers });
       }
     }
-    return Response.json(toPayload(await read(), user), { headers });
+    const current = await read();
+    const synced = isManager(user) ? await syncCollaboratorsToWorkspace(current) : current;
+    return Response.json(toPayload(synced, user), { headers });
   } catch (e) {
     if (e instanceof AuthError) {
       return Response.json({ error: e.message }, { status: e.status, headers });

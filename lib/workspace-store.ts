@@ -1,5 +1,5 @@
 import { repairDecemberProduction } from './december-production-repair.ts';
-import { isHolding, seedWorkspace, upgradeWorkspace, expireTrash, type Workspace } from './model';
+import { isHolding, seedWorkspace, upgradeWorkspace, expireTrash, uid, type Workspace } from './model';
 import { getMemoryStore } from './memory-store';
 import { deleteBlob, getSupabaseAdmin } from './supabase';
 
@@ -204,4 +204,52 @@ async function cleanupTrashFiles(expiredIds: string[]) {
     }
     await sb.from('attachments').delete().in('id', files.map((f) => f.id));
   }
+}
+
+const TEAM_COLORS = ['#dfd3fc', '#ffdcc7', '#cce6dd', '#d4dff6'];
+
+export async function syncCollaboratorsToWorkspace(current: {
+  workspace: Workspace;
+  version: number;
+}): Promise<{ workspace: Workspace; version: number }> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return current;
+  const { data: profiles, error } = await sb
+    .from('profiles')
+    .select('id, name, role, active')
+    .eq('active', true)
+    .eq('role', 'collaborator');
+  if (error || !profiles?.length) return current;
+
+  let changed = false;
+  const next = structuredClone(current.workspace);
+  for (const prof of profiles as Array<{ id: string; name: string }>) {
+    const cleanName = prof.name.trim();
+    if (!cleanName) continue;
+    const byAuth = next.people.find((p) => !isHolding(p) && p.authUserId === prof.id);
+    if (byAuth) continue;
+    const lower = cleanName.toLowerCase();
+    const byName = next.people.find(
+      (p) =>
+        !isHolding(p) &&
+        (p.name.trim().toLowerCase() === lower || lower.startsWith(p.name.trim().toLowerCase() + ' ')),
+    );
+    if (byName) {
+      byName.authUserId = prof.id;
+      changed = true;
+      continue;
+    }
+    next.people.push({
+      id: uid(),
+      authUserId: prof.id,
+      name: cleanName.slice(0, 70),
+      role: 'Designer',
+      color: TEAM_COLORS[next.people.length % TEAM_COLORS.length],
+      capacity: 40,
+    });
+    changed = true;
+  }
+  if (!changed) return current;
+  const saved = await writeWorkspace(next, current.version);
+  return saved ? { workspace: next, version: current.version + 1 } : await readWorkspace();
 }
