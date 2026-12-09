@@ -45,3 +45,6 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Local production backups (never commit client data)
+/RitClean_Antigravity*/
