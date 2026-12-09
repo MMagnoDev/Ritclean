@@ -60,9 +60,9 @@ export type Workspace = { decemberProductionRepaired?:boolean; transferRequests?
 export type Command = { type: string; id?: string; [key: string]: unknown };
 export function uid() { return crypto.randomUUID(); }
 const localDayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
-export function dateKey(d = new Date()) { return localDayFormat.format(d); }
-export function shiftDate(key: string, days: number) { const d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
-export function weekStart(key = dateKey(), upcoming = false) { const d = new Date(key + 'T12:00:00Z').getUTCDay(); return shiftDate(key, d === 0 ? (upcoming ? 1 : -6) : 1 - d); }
+export function dateKey(d = new Date()) { return Number.isNaN(d.getTime()) ? localDayFormat.format(new Date()) : localDayFormat.format(d); }
+export function shiftDate(key: string, days: number) { const base = /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : dateKey(); const d = new Date(base + 'T12:00:00Z'); if (Number.isNaN(d.getTime())) return dateKey(); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
+export function weekStart(key = dateKey(), upcoming = false) { const base = /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : dateKey(); const d = new Date(base + 'T12:00:00Z').getUTCDay(); return shiftDate(base, d === 0 ? (upcoming ? 1 : -6) : 1 - d); }
 export function businessDate(key: string, days = 1) { let k = key; for (let i = 0; i < days;) { k = shiftDate(k, 1); if (![0,6].includes(new Date(k + 'T12:00:00Z').getUTCDay())) i++; } return k; }
 export function inProduction(a: Activity) { return !a.deleted && ['todo','doing','changes'].includes(a.status) && !!a.scheduled; }
 export function awaitingPlan(a: Activity) { return !a.deleted && (a.status === 'queued' || (a.status === 'changes' && !a.scheduled)); }
