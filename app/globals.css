@@ -41,7 +41,7 @@
 :is(.scheduled-task.project-page-clean,.scheduled-task.project-page-minimum) .reschedule-control button{background:#fff7ed;color:#6d452e;font-weight:700}
 :is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum)>p,:is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum) :is(dt,dd,.intake-schedule label){color:var(--card-secondary)}
 :is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum) dl{border-color:var(--card-line)}
-:is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum) .btn,:is(.project-card.project-page-clean,.project-card.project-page-minimum) :is(>.btn,.project-name-editor .btn){background:#fff8f0;color:#65432c;border-color:#ffffff55}
+:is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum) .btn,:is(.project-card.project-page-clean,.project-card.project-page-minimum)>.btn,:is(.project-card.project-page-clean,.project-card.project-page-minimum) .project-name-editor .btn{background:#fff8f0;color:#65432c;border-color:#ffffff55}
 :is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum)>.text-btn{color:var(--card-ink)}
 :is(.delivery-card.project-page-clean,.delivery-card.project-page-minimum) .intake-schedule :is(input,select){background:#fff8f0;color:#65432c;border-color:#ffffff55}
 :is(.project-card.project-page-clean,.project-card.project-page-minimum) .project-file-actions button{background:var(--card-soft);color:var(--card-ink);border-color:var(--card-line)}
@@ -198,6 +198,7 @@
 .rc-days button[aria-pressed=true]{background:#302838;color:#fff}
 .rc-roster{margin-top:12px}.rc-roster>div{display:grid;grid-template-columns:minmax(130px,1.1fr) minmax(135px,1fr) auto;align-items:center;border-top:1px solid var(--border);gap:12px;padding:12px 0}
 .rc-roster small,.rc-periods td small,.rc-review small{display:block;color:#62656d;margin-top:3px}
+:where(.btn){color:var(--ink)}
 .rc-review dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .rc-review dl>div{padding:12px;border:1px solid var(--border);border-radius:9px}.rc-review dd{margin:6px 0 0;font-weight:700}
 .rc-review h4,.rc-periods h3{margin:18px 0 4px}.rc-private,.rc-alerts details{margin-top:12px}.rc-private form{margin:12px 0}

@@ -112,10 +112,10 @@ export function TaskDetail({
             <PackageBadge name={p.packageName} hasDeposit={p.hasDeposit} />
           )}
           <ReassignControl key={a.id + '-' + a.ownerId} a={a} w={w} mutate={mutate} busy={busy} />
-          <CardCorrections key={a.id} a={a} w={w} mutate={mutate} busy={busy} open={open} />
+          <CardCorrections key={'correction-' + a.id} a={a} w={w} mutate={mutate} busy={busy} open={open} />
           {!a.correction && (
             <MoveControl
-              key={a.id + '-' + a.status}
+              key={'move-' + a.id + '-' + a.status}
               a={a}
               w={w}
               mutate={mutate}
@@ -124,7 +124,7 @@ export function TaskDetail({
               open={open}
             />
           )}
-          <UrgencyControl key={a.id} a={a} mutate={mutate} busy={busy} configure={configureSecurity} />
+          <UrgencyControl key={'urgency-' + a.id} a={a} mutate={mutate} busy={busy} configure={configureSecurity} />
           <DeleteCard a={a} w={w} mutate={mutate} busy={busy} close={close} configure={configureSecurity} />
           <div className="detail-tabs">
             <button type="button" className={tab === 'activity' ? 'selected' : ''} onClick={() => setTab('activity')}>
