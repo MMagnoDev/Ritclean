@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {useLeadership} from './leadership';
 import {isLeader,isHolding,type Command,type Workspace} from '../lib/model';
 import {needsNoteAcknowledgement} from '../lib/important-notes';
 export function OperationConfirm({
@@ -26,7 +27,8 @@ export function OperationConfirm({
     !!p &&
     (p.name.trim().toLowerCase() === currentUserName.trim().toLowerCase() ||
       currentUserName.trim().toLowerCase().startsWith(p.name.trim().toLowerCase() + ' '));
-  const [name, setName] = useState(leaderStart || matchedUser ? p!.name : '');
+  const { leader } = useLeadership();
+  const [name, setName] = useState(leaderStart || matchedUser || leader ? (p?.name ?? '') : '');
   const [readKey, setReadKey] = useState('');
   const noteKey = JSON.stringify([project?.id, project?.importantNotesUpdatedAt, project?.importantNotes, p?.id, name]);
   const read = readKey === noteKey;

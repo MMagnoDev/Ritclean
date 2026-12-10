@@ -9,7 +9,8 @@ export type WorkDay={closedProduction?:ClosedProduction;plannedAtStart?:number;i
 export const TRACKING_COMMANDS=['startDay','startActivity','pauseActivity','startBreak','endBreak','endDay'];
 export function activeDay(w:Workspace,ownerId:string,day=dateKey()){if(isLeader(w.people.find(p=>p.id===ownerId)))return undefined;return w.workDays?.find(d=>d.ownerId===ownerId&&(w.settings.executionResetAt||d.productionDay||d.day===day)&&!d.endedAt);}
 function closeSegment(w:Workspace,d:WorkDay,at:string,reason:string){const seg=d.segments.at(-1);if(seg&&!seg.endedAt){seg.endedAt=at;seg.endReason=reason;if(seg.activityId){const a=w.activities.find(a=>a.id===seg.activityId);if(a&&a.ownerId===d.ownerId)stopTimer(a,at);}}}
-export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=new Date().toISOString()):Workspace{
+export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=new Date().toISOString(),options?:{forceManager?:boolean}):Workspace{
+ const forceManager=!!options?.forceManager;
  const w=structuredClone(previous),today=dateKey(new Date(now));w.workDays??=[];
  const a=c.id?w.activities.find(a=>a.id===c.id&&!a.deleted):undefined;
  const ownerId=String(c.ownerId??a?.ownerId??'');if(!w.people.some(p=>p.id===ownerId))throw new Error('Selecione o colaborador.');
@@ -34,7 +35,7 @@ export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=n
    throw new Error(minimum?'O suporte ainda não concluiu o preenchimento das '+hours(minimum)+' de produção. Nenhuma atividade programada.':'Dia sem meta de produção. Nenhuma atividade programada.');
   }
   if(productionDay&&c.productionDay!==undefined&&c.productionDay!==productionDay)throw new Error('Conclua o primeiro dia de produção pendente antes de antecipar outro.');
-  if(today>=PLAN_START&&productionDay){const reason=releaseBlock(w,ownerId,productionDay);if(reason)throw new Error(reason);}
+  if(!forceManager&&today>=PLAN_START&&productionDay){const reason=releaseBlock(w,ownerId,productionDay);if(reason)throw new Error(reason);}
   for(const old of w.workDays.filter(d=>d.ownerId===ownerId&&!d.endedAt)){
    // A forgotten clock must not invent overnight work or overnight idle time.
    const last=old.segments.at(-1),at=last?.endedAt??last?.startedAt??old.startedAt;
@@ -61,8 +62,8 @@ export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=n
   if(c.returnConfirmed!==true)throw new Error('Confirme que voltou da pausa.');
   if(d.segments.at(-1)?.kind!=='break'||d.segments.at(-1)?.endedAt)throw new Error('Nenhuma pausa em andamento.');closeSegment(w,d,now,'Pausa encerrada');
  }else if(c.type==='endDay'){
-  if(w.settings.executionResetAt||today>=PLAN_START){const pending=pendingProduction(w,ownerId,plannedDay(d));if(pending.length)throw new Error('Dia incompleto: conclua as '+pending.length+' atividade(s) pendentes antes de encerrar e liberar o próximo dia.');}
-  if(dateKey(new Date(d.startedAt))>=PLAN_START){const blocked=releaseBlock(w,ownerId,plannedDay(d));if(blocked)throw new Error(blocked);}
+  if(!forceManager&&(w.settings.executionResetAt||today>=PLAN_START)){const pending=pendingProduction(w,ownerId,plannedDay(d));if(pending.length)throw new Error('Dia incompleto: conclua as '+pending.length+' atividade(s) pendentes antes de encerrar e liberar o próximo dia.');}
+  if(!forceManager&&dateKey(new Date(d.startedAt))>=PLAN_START){const blocked=releaseBlock(w,ownerId,plannedDay(d));if(blocked)throw new Error(blocked);}
   closeSegment(w,d,now,'Dia encerrado');for(const a of w.activities.filter(a=>a.ownerId===ownerId&&a.timer))stopTimer(a,now);d.endedAt=now;
   d.closedProduction=closeProduction(w,ownerId,plannedDay(d),now);
  }else throw new Error('Registro de jornada inválido.');

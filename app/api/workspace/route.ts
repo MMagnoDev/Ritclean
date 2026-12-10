@@ -134,7 +134,9 @@ export async function POST(request: Request) {
       validateNoteConfirmation(project!, command);
     }
 
+    const isCeo = user.role === 'ceo';
     if (
+      !isCeo &&
       command.type === 'ready' &&
       activity &&
       (current.workspace.settings.executionResetAt ||
@@ -146,7 +148,7 @@ export async function POST(request: Request) {
         throw new Error('Inicie a atividade antes de concluir.');
       }
     }
-    if (command.type === 'ready' && activity) {
+    if (!isCeo && command.type === 'ready' && activity) {
       const last = activeDay(current.workspace, activity.ownerId)?.segments.at(-1);
       if (last?.kind === 'break' && !last.endedAt) {
         throw new Error('Confirme que voltou da pausa antes de concluir.');
@@ -180,6 +182,7 @@ export async function POST(request: Request) {
         command.type === 'timer' ? { ...command, type: a?.timer ? 'pauseActivity' : 'startActivity' } : command,
         actorId,
         at,
+        { forceManager: isCeo },
       );
     } else if (command.type === 'removePerson') {
       workspace = removePerson(current.workspace, command, by, actorId, at);
@@ -196,7 +199,7 @@ export async function POST(request: Request) {
               : applyCommand(current.workspace, command);
     }
 
-    if (management && command.type !== 'applyTransfer') guardOpenSchedules(current.workspace, workspace);
+    if (!isCeo && management && command.type !== 'applyTransfer') guardOpenSchedules(current.workspace, workspace);
     expireTransfers(workspace, at);
     if (command.type !== 'renameProject' && !TRACKING_COMMANDS.includes(command.type) && command.type !== 'timer') {
       reconcileTracking(workspace, command, at);
