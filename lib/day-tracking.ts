@@ -23,7 +23,7 @@ export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=n
   throw new Error('O líder registra projetos, sem controle de jornada ou graduação.');
  }
  const d=activeDay(w,ownerId,today);
- if(['startDay','startActivity'].includes(c.type)&&c.confirmedName!==w.people.find(p=>p.id===ownerId)?.name)throw new Error('Confirme seu nome antes de iniciar.');
+ if(['startDay','startActivity'].includes(c.type)&&(forceManager?!String(c.confirmedName??'').trim():c.confirmedName!==w.people.find(p=>p.id===ownerId)?.name))throw new Error('Confirme seu nome antes de iniciar.');
  const onBreak=d?.segments.at(-1)?.kind==='break'&&!d.segments.at(-1)?.endedAt;
  if(onBreak&&['startActivity','endDay'].includes(c.type))throw new Error('Avise que voltou: confirme o retorno da pausa primeiro.');
  if(c.type==='startDay'){

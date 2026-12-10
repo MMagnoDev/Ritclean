@@ -103,12 +103,16 @@ export async function writeBusiness<K extends keyof Records>(
     if (!emp || emp.revision !== employee.revision) return false;
   }
 
-  const { data: updated } = await sb
+  const { data: updated, error } = await sb
     .from('business_records')
     .update({ data, version: version + 1, updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('version', version)
     .select('version')
     .maybeSingle();
+  if (error) {
+    console.error('[writeBusiness] Supabase update error:', error);
+    throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
+  }
   return !!updated;
 }

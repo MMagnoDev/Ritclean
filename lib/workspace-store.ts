@@ -38,7 +38,6 @@ function initialProductionWorkspace(): Workspace {
 
 type WorkspaceCache = { version: number; workspace: Workspace };
 const CACHE_KEY = '__ritclean_workspace_cache__';
-const PATCH_UNAVAILABLE_KEY = '__ritclean_patch_rpc_unavailable__';
 
 function getWorkspaceCache(): WorkspaceCache | null {
   const g = globalThis as unknown as Record<string, WorkspaceCache | null | undefined>;
@@ -48,85 +47,6 @@ function getWorkspaceCache(): WorkspaceCache | null {
 function setWorkspaceCache(entry: WorkspaceCache | null) {
   const g = globalThis as unknown as Record<string, WorkspaceCache | null | undefined>;
   g[CACHE_KEY] = entry ? { version: entry.version, workspace: structuredClone(entry.workspace) } : null;
-}
-
-function isPatchRpcUnavailable(): boolean {
-  const g = globalThis as unknown as Record<string, boolean | undefined>;
-  return !!g[PATCH_UNAVAILABLE_KEY];
-}
-
-function setPatchRpcUnavailable(value: boolean) {
-  const g = globalThis as unknown as Record<string, boolean | undefined>;
-  g[PATCH_UNAVAILABLE_KEY] = value;
-}
-
-type ArrayPatch = { upsert: unknown[]; remove: string[] };
-type WorkspacePatch = {
-  set: Record<string, unknown>;
-  unset: string[];
-  arrays: Record<string, ArrayPatch>;
-};
-
-function canDiffById(arr: unknown[]): arr is Array<{ id: string } & Record<string, unknown>> {
-  const seen = new Set<string>();
-  for (const item of arr) {
-    if (!item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string') {
-      return false;
-    }
-    const id = (item as { id: string }).id;
-    if (seen.has(id)) return false;
-    seen.add(id);
-  }
-  return true;
-}
-
-function computeWorkspacePatch(previous: Workspace, next: Workspace): WorkspacePatch {
-  const prevObj = previous as unknown as Record<string, unknown>;
-  const nextObj = next as unknown as Record<string, unknown>;
-  const set: Record<string, unknown> = {};
-  const unset: string[] = [];
-  const arrays: Record<string, ArrayPatch> = {};
-
-  for (const key of Object.keys(prevObj)) {
-    if (!(key in nextObj) || nextObj[key] === undefined) {
-      unset.push(key);
-    }
-  }
-
-  for (const key of Object.keys(nextObj)) {
-    const nextVal = nextObj[key];
-    if (nextVal === undefined) continue;
-    const prevVal = prevObj[key];
-    if (prevVal === nextVal) continue;
-
-    if (Array.isArray(prevVal) && Array.isArray(nextVal) && canDiffById(prevVal) && canDiffById(nextVal)) {
-      const prevMap = new Map<string, string>();
-      for (const item of prevVal) prevMap.set(item.id, JSON.stringify(item));
-      const nextIds = new Set<string>();
-      const upsert: unknown[] = [];
-      for (const item of nextVal) {
-        nextIds.add(item.id);
-        const serialized = JSON.stringify(item);
-        if (prevMap.get(item.id) !== serialized) {
-          upsert.push(item);
-        }
-      }
-      const remove: string[] = [];
-      for (const item of prevVal) {
-        if (!nextIds.has(item.id)) remove.push(item.id);
-      }
-      if (upsert.length || remove.length) {
-        arrays[key] = { upsert, remove };
-      }
-      continue;
-    }
-
-    if (JSON.stringify(prevVal) !== JSON.stringify(nextVal)) {
-      set[key] = nextVal;
-    }
-  }
-
-  return { set, unset, arrays };
 }
 
 export async function readWorkspaceVersion(): Promise<number | null> {
@@ -243,31 +163,6 @@ export async function writeWorkspace(workspace: Workspace, expectedVersion: numb
     if (!store.workspace || store.workspace.version !== expectedVersion) return false;
     store.workspace = { data: workspace, version: expectedVersion + 1 };
     return true;
-  }
-
-  const cached = getWorkspaceCache();
-  if (cached && cached.version === expectedVersion && !isPatchRpcUnavailable()) {
-    const patch = computeWorkspacePatch(cached.workspace, workspace);
-    const { data: newVersion, error: rpcError } = await sb.rpc('patch_workspace', {
-      p_id: 'main',
-      p_expected_version: expectedVersion,
-      p_patch: patch,
-    });
-    if (!rpcError) {
-      if (typeof newVersion === 'number') {
-        setWorkspaceCache({ version: newVersion, workspace });
-        return true;
-      }
-      setWorkspaceCache(null);
-      return false;
-    }
-    const missingRpc = rpcError.code === 'PGRST202' || rpcError.code === '42883' || rpcError.message?.includes('patch_workspace');
-    if (missingRpc) {
-      setPatchRpcUnavailable(true);
-    } else {
-      console.error('[writeWorkspace] patch_workspace RPC error:', rpcError);
-      throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
-    }
   }
 
   const { data, error } = await sb

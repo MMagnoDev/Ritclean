@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {useLeadership} from './leadership';
-import {isLeader,isHolding,type Command,type Workspace} from '../lib/model';
+import {isLeader,type Command,type Workspace} from '../lib/model';
 import {needsNoteAcknowledgement} from '../lib/important-notes';
 export function OperationConfirm({
   command,
@@ -29,9 +29,11 @@ export function OperationConfirm({
       currentUserName.trim().toLowerCase().startsWith(p.name.trim().toLowerCase() + ' '));
   const { leader } = useLeadership();
   const [name, setName] = useState(leaderStart || matchedUser || leader ? (p?.name ?? '') : '');
+  const leaderNames = ['Rafael', 'Alice', 'Raquel'];
   const selectableNames = Array.from(
-    new Set([p?.name, 'Rafael', 'Alice', 'Raquel'].filter((n): n is string => !!n)),
+    new Set([p?.name, ...leaderNames].filter((n): n is string => !!n)),
   );
+  const validName = !!name && (name === p?.name || (leader && leaderNames.includes(name)));
   const [readKey, setReadKey] = useState('');
   const noteKey = JSON.stringify([project?.id, project?.importantNotesUpdatedAt, project?.importantNotes, p?.id, name]);
   const read = readKey === noteKey;
@@ -111,7 +113,7 @@ export function OperationConfirm({
                   </select>
                 </label>
               )}
-              {name && name !== p?.name && (
+              {name && !validName && (
                 <p role="alert">Escolha a sua própria aba. Esta atividade pertence a {p?.name}.</p>
               )}
               {notesRequired && (
@@ -121,7 +123,7 @@ export function OperationConfirm({
                     checked={read}
                     onChange={(e) => setReadKey(e.target.checked ? noteKey : '')}
                     required
-                    disabled={name !== p?.name}
+                    disabled={!validName}
                   />
                   Li todas as anotações importantes e estou ciente.
                 </label>
@@ -155,7 +157,7 @@ export function OperationConfirm({
             <button type="button" className="btn" onClick={() => done(null)}>
               Cancelar
             </button>
-            <button type="submit" className="btn primary" disabled={name !== p?.name || (notesRequired && !read)}>
+            <button type="submit" className="btn primary" disabled={!validName || (notesRequired && !read)}>
               {notesRequired
                 ? 'Confirmar ciência e iniciar'
                 : start
