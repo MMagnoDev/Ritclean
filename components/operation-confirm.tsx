@@ -29,6 +29,9 @@ export function OperationConfirm({
       currentUserName.trim().toLowerCase().startsWith(p.name.trim().toLowerCase() + ' '));
   const { leader } = useLeadership();
   const [name, setName] = useState(leaderStart || matchedUser || leader ? (p?.name ?? '') : '');
+  const selectableNames = Array.from(
+    new Set([p?.name, 'Rafael', 'Alice', 'Raquel'].filter((n): n is string => !!n)),
+  );
   const [readKey, setReadKey] = useState('');
   const noteKey = JSON.stringify([project?.id, project?.importantNotesUpdatedAt, project?.importantNotes, p?.id, name]);
   const read = readKey === noteKey;
@@ -102,11 +105,9 @@ export function OperationConfirm({
                     autoFocus
                   >
                     <option value="">Selecione seu nome</option>
-                    {w.people
-                      .filter((p) => !isHolding(p))
-                      .map((p) => (
-                        <option key={p.id}>{p.name}</option>
-                      ))}
+                    {selectableNames.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
                   </select>
                 </label>
               )}
@@ -143,11 +144,9 @@ export function OperationConfirm({
                 Meu nome
                 <select value={name} onChange={(e) => setName(e.target.value)} required>
                   <option value="">Selecione</option>
-                  {w.people
-                    .filter((p) => !isHolding(p))
-                    .map((p) => (
-                      <option key={p.id}>{p.name}</option>
-                    ))}
+                  {selectableNames.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
                 </select>
               </label>
             </>
