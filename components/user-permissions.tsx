@@ -374,7 +374,9 @@ export function UserPermissionsPanel({ currentUser }: { currentUser?: AuthUser |
                     </td>
                     <td>
                       {isSelfCeo ? (
-                        <span className="subtle-pill">CEO (Total)</span>
+                        <span className="subtle-pill">
+                          {u.id === 'b3ec3030-edb6-4db6-b219-c8bab4e71b8f' ? 'Supervisora (Total)' : 'CEO (Total)'}
+                        </span>
                       ) : (
                         <select
                           aria-label={'Cargo de ' + u.name}
