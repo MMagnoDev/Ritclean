@@ -2,7 +2,6 @@
 import {useId,useRef,useState} from 'react';
 import {Pencil,ShieldCheck} from 'lucide-react';
 import {useLeadership} from './leadership';
-import {LEADERS} from '../lib/scoped-permissions';
 import type {Command,Project} from '../lib/model';
 
 export function ProjectNameEditor({project,mutate,busy}:{project:Project;mutate:(c:Command,m?:string)=>Promise<boolean>;busy:boolean}){
@@ -14,9 +13,8 @@ export function ProjectNameEditor({project,mutate,busy}:{project:Project;mutate:
   <button ref={trigger} type="button" className="btn" aria-expanded={editing} aria-controls={id} disabled={busy||saving} onClick={()=>{if(editing)close();else{setOriginal(project.name);setName(project.name);setEditing(true);}}}><Pencil size={14}/>{editing?'Cancelar edição do nome':'Editar nome'}</button>
   {editing&&<form id={id} className="project-name-form" onSubmit={async e=>{
    e.preventDefault();if(saving||busy||original!==project.name)return;
-   const form=e.currentTarget,f=new FormData(form),pin=f.get('pin');
-   (form.elements.namedItem('pin') as HTMLInputElement).value='';setSaving(true);
-   try{if(await mutate({type:'renameProject',id:project.id,previousName:original,name,performedBy:f.get('performedBy'),pin},'Nome atualizado. Dados e histórico do cliente preservados.'))close();}finally{setSaving(false);}
+   setSaving(true);
+   try{if(await mutate({type:'renameProject',id:project.id,previousName:original,name},'Nome atualizado. Dados e histórico do cliente preservados.'))close();}finally{setSaving(false);}
   }}>
    <p>Nome atual: <strong>{original}</strong></p>
    <label>Novo nome do cliente<input value={name} onChange={e=>setName(e.target.value)} required maxLength={90} autoFocus disabled={busy||saving}/></label>
