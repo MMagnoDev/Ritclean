@@ -8,6 +8,7 @@ import { readWorkspace, writeWorkspace } from '../../../lib/workspace-store';
 import { getMemoryStore, type AttachmentRecord } from '../../../lib/memory-store';
 import { deleteBlob, getSupabaseAdmin } from '../../../lib/supabase';
 import { AuthError, hasPermission, requireAuth } from '../../../lib/auth';
+import { ensureClientDriveFolder } from '../../../lib/google-drive';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
@@ -64,6 +65,18 @@ export async function POST(r: Request) {
       trackPlanChanges(workspace.workspace, prepared.workspace, new Date().toISOString(), { type: 'handoffSale' }, by);
       const data = structuredClone(current.data);
       const sale = data.sales.find((s) => s.id === old.id)!;
+      if (!sale.driveFolderUrl) {
+        const drive = await ensureClientDriveFolder(sale.client, sale.agency);
+        if (drive) {
+          sale.driveFolderId = drive.folderId;
+          sale.driveFolderUrl = drive.folderUrl;
+          const proj = prepared.workspace.projects.find((p) => p.id === prepared.projectId);
+          if (proj) {
+            proj.driveFolderId = drive.folderId;
+            proj.driveFolderUrl = drive.folderUrl;
+          }
+        }
+      }
       sale.projectId = prepared.projectId;
       sale.handoff = { at: new Date().toISOString(), by };
 
@@ -86,7 +99,7 @@ export async function POST(r: Request) {
       const store = getMemoryStore();
       for (const kind of saleDocumentKinds) {
         const f = sale.documents?.[kind];
-        if (!f) continue;
+        if (!f || !f.key) continue;
         const attId = f.key.split('/').at(-1)!;
         const record: AttachmentRecord = {
           id: attId,
@@ -142,6 +155,13 @@ export async function POST(r: Request) {
         }
       }
       if (documentsRequired || hasUploads) target.documentsConfirmedAt = new Date().toISOString();
+      if (b.command.type === 'saveSale' && !target.driveFolderUrl) {
+        const drive = await ensureClientDriveFolder(target.client, target.agency);
+        if (drive) {
+          target.driveFolderId = drive.folderId;
+          target.driveFolderUrl = drive.folderUrl;
+        }
+      }
     }
 
     if (!(await writeBusiness('commercial', data, current.version))) {

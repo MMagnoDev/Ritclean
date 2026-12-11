@@ -21,6 +21,7 @@ import { TEAM_COMMANDS, workspacePayload } from '../../../lib/leadership';
 import { TRACKING_COMMANDS, applyTracking, reconcileTracking, annotateGap, activeDay } from '../../../lib/day-tracking';
 import { completionAttachment, recordCompletionAttachment, AttachmentRequiredError } from '../../../lib/completion-attachments';
 import { AuthError, hasPermission, isManager, requireAuth, type AuthUser } from '../../../lib/auth';
+import { ensureClientDriveFolder } from '../../../lib/google-drive';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
@@ -197,6 +198,16 @@ export async function POST(request: Request) {
             : command.type === 'setUrgency'
               ? applyUrgencyCommand(current.workspace, command, actorId)
               : applyCommand(current.workspace, command);
+      if (command.type === 'create') {
+        const createdProject = workspace.projects.at(-1);
+        if (createdProject && !createdProject.driveFolderUrl) {
+          const drive = await ensureClientDriveFolder(createdProject.name, createdProject.agency);
+          if (drive) {
+            createdProject.driveFolderId = drive.folderId;
+            createdProject.driveFolderUrl = drive.folderUrl;
+          }
+        }
+      }
     }
 
     if (!isCeo && management && command.type !== 'applyTransfer') guardOpenSchedules(current.workspace, workspace);

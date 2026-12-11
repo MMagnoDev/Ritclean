@@ -54,7 +54,7 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
  const mixed=method==='mixed';
  const documentFields=<fieldset className="business-wide sale-documents">
   <legend>{mixed?'Comprovantes do Pix e do crédito e contrato':'Comprovante e contrato'}</legend>
-  {s&&<><DocumentLinks sale={s}/>{<a className="btn" href={safeHref(s.journeyUrl,'/journey/'+encodeURIComponent(s.id))} target="_blank" rel="noreferrer">Abrir Journey do cliente</a>}</>}
+  {s&&<><DocumentLinks sale={s}/><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><a className="btn" href={safeHref(s.journeyUrl,'/journey/'+encodeURIComponent(s.id))} target="_blank" rel="noreferrer">Abrir Journey do cliente</a>{s.driveFolderUrl&&<a className="btn" href={safeHref(s.driveFolderUrl,'#')} target="_blank" rel="noreferrer">Abrir pasta no Drive</a>}</div></>}
   <div className="sale-upload-grid">
    {(['receipt','creditReceipt','contract'] as const).filter(kind=>kind!=='creditReceipt'||mixed).map(kind=>{
     const existing=s?.documents?.[kind],required=kind!=='creditReceipt'&&documentsRequired&&!existing;

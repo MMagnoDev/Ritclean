@@ -14,6 +14,8 @@ export function prepareSaleHandoff(w:Workspace,s:Sale,c:Record<string,unknown>,b
  p.id=s.id;a.projectId=s.id;
  if(s.depositCents)p.hasDeposit=true;
  p.phone=s.phone;p.clientType=s.clientType;p.color=s.agency==='Clean'?'#c7a186':'#f0c29d';
+ if(s.driveFolderId)p.driveFolderId=s.driveFolderId;
+ if(s.driveFolderUrl)p.driveFolderUrl=s.driveFolderUrl;
  p.importantNotes='Condições da venda: '+s.special+(s.hasSpecialDeadline?'\nPrazo especial acordado: '+s.deadlines:'');p.importantNotesUpdatedAt=new Date().toISOString();
  next.events.push({id:crypto.randomUUID(),activityId:a.id,at:new Date().toISOString(),text:'Venda '+s.id+' encaminhada pelo suporte: '+by+'. '+(saleRequiresDocuments(s)?'Contrato e comprovante preservados.':'Registro anterior liberado da exigência de documentos. Anexos existentes preservados.')});
  return {workspace:next,projectId:p.id};

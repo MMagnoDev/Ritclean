@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { activeDay } from '../lib/day-tracking';
 import { productionStartBlock } from '../lib/production-day';
+import { safeHref } from '../lib/utils';
 import {
   awaitingPlan,
   dateKey,
@@ -184,6 +185,13 @@ export function TaskDetail({
                   </strong>
                 </div>
               </div>
+              {p.driveFolderUrl && (
+                <p style={{ marginBottom: 12 }}>
+                  <a className="btn" href={safeHref(p.driveFolderUrl, '#')} target="_blank" rel="noopener noreferrer">
+                    Abrir pasta do cliente no Google Drive
+                  </a>
+                </p>
+              )}
               {!isHolding(person) && <ActivityTimer a={a} />}
               {a.dueAt && (
                 <p className="field-help">
