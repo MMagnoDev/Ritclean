@@ -7,7 +7,7 @@ import { prepareSaleHandoff } from '../../../lib/commercial-handoff';
 import { readWorkspace, writeWorkspace } from '../../../lib/workspace-store';
 import { getMemoryStore, type AttachmentRecord } from '../../../lib/memory-store';
 import { deleteBlob, getSupabaseAdmin } from '../../../lib/supabase';
-import { AuthError, hasPermission, requireAuth } from '../../../lib/auth';
+import { AuthError, hasPermission, isManager, requireAuth } from '../../../lib/auth';
 import { ensureClientDriveFolder } from '../../../lib/google-drive';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +45,9 @@ export async function POST(r: Request) {
       command: Record<string, unknown>;
     };
     if (!b.command || typeof b.command.type !== 'string') throw new Error('Ação inválida.');
+    if (b.command.type === 'renameSale' && !isManager(user)) {
+      throw new AuthError('Apenas a liderança pode editar o nome do cliente.', 403);
+    }
     const current = await readBusiness('commercial');
     if (b.version !== current.version) {
       return Response.json(
