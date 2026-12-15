@@ -60,36 +60,44 @@ export const ART_ITEMS=[
  {id:'sticker',label:'Adesivo',minutes:8,days:7},
 ];
 export type CatalogOverride={minutes:number;days:number};
-export type CatalogSettings={services?:Record<string,CatalogOverride>;arts?:Record<string,CatalogOverride>};
+export type CustomArtItem={id:string;label:string;minutes:number;days:number};
+export type CatalogSettings={services?:Record<string,CatalogOverride>;arts?:Record<string,CatalogOverride>;customArts?:CustomArtItem[]};
 export type ArtSelection={id:string;quantity:number};
 export type ServiceComponent={id:string;label:string;minutes:number;days:number;quantity?:number};
+export function allArtItems(settings?:CatalogSettings):CustomArtItem[]{
+ return [...ART_ITEMS,...(settings?.customArts??[])];
+}
 export function componentMinutes(component:ServiceComponent){
  return component.minutes*(component.quantity??1);
 }
-export function selectedArts(activity?:{artItems?:string[];serviceComponents?:ServiceComponent[]}):ArtSelection[]{
+export function selectedArts(activity?:{artItems?:string[];serviceComponents?:ServiceComponent[]},settings?:CatalogSettings):ArtSelection[]{
+ const items=allArtItems(settings),itemIds=new Set(items.map(a=>a.id));
  const ids=new Set(activity?.artItems??activity?.serviceComponents?.map(c=>c.id));
- return ART_ITEMS.filter(art=>ids.has(art.id)).map(({id})=>({
+ const known=items.filter(art=>ids.has(art.id)).map(({id})=>({
   id,quantity:activity?.serviceComponents?.find(c=>c.id===id)?.quantity??1
  }));
+ const extra=(activity?.serviceComponents??[]).filter(c=>ids.has(c.id)&&!itemIds.has(c.id)&&!SERVICES.some(s=>s.id===c.id)).map(c=>({id:c.id,quantity:c.quantity??1}));
+ return [...known,...extra];
 }
 export function serviceById(id:unknown){return SERVICES.find(s=>s.id===id);}
 export function serviceConfig(settings:CatalogSettings|undefined,id:string){const s=serviceById(id);if(!s)throw new Error('Selecione um serviço válido.');return {...s,...settings?.services?.[id]};}
-export function artConfig(settings:CatalogSettings|undefined,id:string){const a=ART_ITEMS.find(a=>a.id===id);if(!a)throw new Error('Selecione uma arte válida.');return {...a,...settings?.arts?.[id]};}
+export function artConfig(settings:CatalogSettings|undefined,id:string){const a=allArtItems(settings).find(a=>a.id===id);if(!a)throw new Error('Selecione uma arte válida.');return {...a,...settings?.arts?.[id]};}
 export function servicePlan(settings:CatalogSettings|undefined,id:unknown,selection:unknown=[],allowEmpty=false){
  const s=serviceById(id);if(!s)throw new Error('Selecione um serviço válido.');
  let artItems:string[]=[],components:ServiceComponent[]=[];
  if(s.id==='custom_arts'){
   if(!Array.isArray(selection))throw new Error('Selecione as artes personalizadas corretamente.');
+  const available=allArtItems(settings);
   const quantities=new Map<string,number>();
   for(const entry of selection){
    const id=typeof entry==='string'?entry:entry?.id;
    const quantity=typeof entry==='string'?1:entry?.quantity;
-   if(!ART_ITEMS.some(art=>art.id===id)||quantities.has(id))throw new Error('Selecione as artes personalizadas corretamente.');
+   if(!available.some(art=>art.id===id)||quantities.has(id))throw new Error('Selecione as artes personalizadas corretamente.');
    if(!Number.isSafeInteger(quantity)||quantity<1)throw new Error('Informe uma quantidade inteira a partir de 1 para cada arte.');
    quantities.set(id,quantity);
   }
   if(!quantities.size&&!allowEmpty)throw new Error('Marque pelo menos uma arte personalizada incluída no projeto.');
-  components=ART_ITEMS.filter(art=>quantities.has(art.id)).map(art=>({...artConfig(settings,art.id),quantity:quantities.get(art.id)!}));
+  components=available.filter(art=>quantities.has(art.id)).map(art=>({...artConfig(settings,art.id),quantity:quantities.get(art.id)!}));
   artItems=components.map(c=>c.id);
  }else{
   const own=serviceConfig(settings,s.id);components=[{id:s.id,label:s.label,minutes:own.minutes,days:own.days}];
@@ -105,10 +113,25 @@ export function servicePlan(settings:CatalogSettings|undefined,id:unknown,select
 export function validateCatalog(value:unknown):CatalogSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Catálogo inválido.');
  const v=value as CatalogSettings,result:CatalogSettings={services:{},arts:{}};
+ if(v.customArts!==undefined){
+  if(!Array.isArray(v.customArts))throw new Error('Lista de artes personalizadas inválida.');
+  const seen=new Set<string>(ART_ITEMS.map(a=>a.id));
+  const customArts:CustomArtItem[]=[];
+  for(const item of v.customArts){
+   if(!item||typeof item!=='object'||typeof item.id!=='string'||!/^[a-z0-9_-]{2,64}$/.test(item.id)||seen.has(item.id)||SERVICES.some(s=>s.id===item.id))throw new Error('Identificador de arte personalizada inválido ou duplicado.');
+   const label=typeof item.label==='string'?item.label.trim():'';
+   if(!label||label.length>100)throw new Error('Informe um nome entre 1 e 100 caracteres para a arte personalizada.');
+   if(!Number.isInteger(item.minutes)||item.minutes<1||item.minutes>60000||!Number.isInteger(item.days)||item.days<1||item.days>90)throw new Error('Informe minutos e dias úteis inteiros e positivos.');
+   seen.add(item.id);
+   customArts.push({id:item.id,label,minutes:item.minutes,days:item.days});
+  }
+  if(customArts.length)result.customArts=customArts;
+ }
+ const allArts=allArtItems(result);
  for(const group of ['services','arts'] as const){
   const entries=v[group]??{};if(typeof entries!=='object'||Array.isArray(entries))throw new Error('Catálogo inválido.');
   for(const [id,config] of Object.entries(entries)){
-   if(!(group==='services'?SERVICES.some(s=>s.id===id&&id!=='custom_arts'):ART_ITEMS.some(a=>a.id===id)))throw new Error('Item de catálogo inválido.');
+   if(!(group==='services'?SERVICES.some(s=>s.id===id&&id!=='custom_arts'):allArts.some(a=>a.id===id)))throw new Error('Item de catálogo inválido.');
    if(!config||!Number.isInteger(config.minutes)||config.minutes<1||config.minutes>60000||!Number.isInteger(config.days)||config.days<1||config.days>90)throw new Error('Informe minutos e dias úteis inteiros e positivos.');
    result[group]![id]={minutes:config.minutes,days:config.days};
   }

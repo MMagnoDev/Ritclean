@@ -5,7 +5,7 @@ import {isHolding} from '../lib/model';
 import {ContractFields} from './project-contract';
 import {useState} from 'react';
 import {Check,CheckCircle2,Clock3,CalendarDays,Layers3,Plus} from 'lucide-react';
-import {SERVICES,ART_ITEMS,serviceById,servicePlan,serviceConfig,artConfig,componentMinutes,selectedArts,type ArtSelection,type CatalogSettings} from '../lib/catalog';
+import {SERVICES,ART_ITEMS,allArtItems,serviceById,servicePlan,serviceConfig,artConfig,componentMinutes,selectedArts,type ArtSelection,type CatalogSettings,type CustomArtItem} from '../lib/catalog';
 import {PACKAGES,STAGES,CUSTOM_PROCESS_STAGE,manualEstimateStage,activityLabel,isRevision,hours,businessDate,dateKey,shiftDate,weekStart,stageDefaults,type Workspace,type Activity,type Command} from '../lib/model';
 type Mutate=(c:Command,message?:string)=>Promise<boolean>;
 export const OTHER_STAGES=STAGES.map((_,i)=>i).filter(i=>!SERVICES.some(s=>s.stage===i));
@@ -23,7 +23,7 @@ export function ServiceFields({id,items,onItems,settings,disabled=false}:{id:str
  return <section className="service-composition" aria-label="Composição do serviço">
  {id==='custom_arts'&&<>
   <div className="service-section-heading"><Layers3 size={19}/><div><h3>Quais artes estão incluídas?</h3><p>Selecione cada peça e informe quantas artes o cliente pediu.</p></div><span aria-live="polite">{artCountLabel(items)}</span></div>
-  <div className="art-checklist">{ART_ITEMS.map(item=>{
+  <div className="art-checklist">{allArtItems(settings).map(item=>{
    const art=artConfig(settings,item.id),selected=items.find(i=>i.id===art.id);
    const subtotal=art.minutes*(selected?.quantity??0);
    return <div className={'art-piece'+(selected?' checked':'')} key={art.id}>
@@ -84,13 +84,47 @@ export function ActivityPlanningForm({a,w,mutate,busy,done}:{a:Activity;w:Worksp
  {service&&changed&&<p className="field-help">Novo prazo padrão: {servicePlan(w.settings.catalog,service,items,true).leadDays} dias úteis. A data de entrega existente será preservada; ajuste acima se necessário.</p>}<button className="btn primary" disabled={busy||(service==='custom_arts'&&!items.length)}>Salvar planejamento</button></form>;
 }
 export function CatalogSettingsPanel({w,mutate,busy}:{w:Workspace;mutate:Mutate;busy:boolean}){
- return <form className="panel catalog-settings" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const services=Object.fromEntries(SERVICES.filter(s=>s.id!=='custom_arts').map(s=>[s.id,{minutes:Number(f.get('service-min-'+s.id)),days:s.deadlineHours?1:Number(f.get('service-days-'+s.id))}])),arts=Object.fromEntries(ART_ITEMS.map(a=>[a.id,{minutes:Number(f.get('art-min-'+a.id)),days:Number(f.get('art-days-'+a.id))}]));await mutate({type:'catalogSettings',catalog:{services,arts},owners:STAGES.map((_,i)=>f.get('owner-'+i))},'Catálogo salvo. Novos planejamentos usarão estes tempos e prazos.');}}>
- <div className="panel-heading"><div><h2>Serviços, produção e prazos</h2><p>O tempo de produção compõe a meta do designer. O prazo do cliente é contado em dias úteis.</p></div><span className="subtle-pill">{SERVICES.length} serviços · {ART_ITEMS.length} artes</span></div>
+ const [customArts,setCustomArts]=useState<CustomArtItem[]>(()=>w.settings.catalog?.customArts??[]);
+ const [newLabel,setNewLabel]=useState(''),[newMinutes,setNewMinutes]=useState('15'),[newDays,setNewDays]=useState('7'),[artError,setArtError]=useState('');
+ const slugify=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48);
+ const readFormPayload=(form:HTMLFormElement,nextCustomArts:CustomArtItem[])=>{
+  const f=new FormData(form);
+  const services=Object.fromEntries(SERVICES.filter(s=>s.id!=='custom_arts').map(s=>[s.id,{minutes:Number(f.get('service-min-'+s.id)),days:s.deadlineHours?1:Number(f.get('service-days-'+s.id))}]));
+  const arts=Object.fromEntries([...ART_ITEMS,...nextCustomArts].map(a=>[a.id,{minutes:Number(f.get('art-min-'+a.id)??a.minutes),days:Number(f.get('art-days-'+a.id)??a.days)}]));
+  const syncedCustom=nextCustomArts.map(a=>({...a,minutes:arts[a.id]?.minutes??a.minutes,days:arts[a.id]?.days??a.days}));
+  return {catalog:{services,arts,customArts:syncedCustom},owners:STAGES.map((_,i)=>f.get('owner-'+i))};
+ };
+ const addCustomArt=async(form:HTMLFormElement|null)=>{
+  setArtError('');
+  const label=newLabel.trim(),minutes=Number(newMinutes),days=Number(newDays);
+  if(!label||label.length>100){setArtError('Informe um nome para a arte personalizada.');return;}
+  if(!Number.isInteger(minutes)||minutes<1||minutes>60000||!Number.isInteger(days)||days<1||days>90){setArtError('Informe minutos e dias úteis inteiros e positivos.');return;}
+  const base=slugify(label)||'arte';
+  let id='custom_'+base,n=2;
+  const used=new Set([...ART_ITEMS.map(a=>a.id),...customArts.map(a=>a.id)]);
+  while(used.has(id))id='custom_'+base+'_'+(n++);
+  const next=[...customArts,{id,label,minutes,days}];
+  if(form){
+   const payload=readFormPayload(form,next);
+   if(await mutate({type:'catalogSettings',...payload},'Nova arte personalizada adicionada ao catálogo.')){
+    setCustomArts(payload.catalog.customArts);setNewLabel('');setNewMinutes('15');setNewDays('7');
+   }
+  }else{setCustomArts(next);setNewLabel('');}
+ };
+ const removeCustomArt=async(id:string,form:HTMLFormElement|null)=>{
+  const next=customArts.filter(a=>a.id!==id);
+  if(form){
+   const payload=readFormPayload(form,next);
+   if(await mutate({type:'catalogSettings',...payload},'Arte personalizada removida do catálogo.'))setCustomArts(payload.catalog.customArts);
+  }else{setCustomArts(next);}
+ };
+ return <form className="panel catalog-settings" onSubmit={async e=>{e.preventDefault();const payload=readFormPayload(e.currentTarget,customArts);await mutate({type:'catalogSettings',...payload},'Catálogo salvo. Novos planejamentos usarão estes tempos e prazos.');}}>
+ <div className="panel-heading"><div><h2>Serviços, produção e prazos</h2><p>O tempo de produção compõe a meta do designer. O prazo do cliente é contado em dias úteis.</p></div><span className="subtle-pill">{SERVICES.length} serviços · {ART_ITEMS.length+customArts.length} artes</span></div>
  <div className="catalog-intro"><Clock3 size={20}/><p><strong>Minutos de produção e dias de entrega são independentes.</strong> Prévia completa: 60min de produção e 7 dias úteis para entregar. Artes somam minutos e compartilham um prazo. Na etapa Cartão digital e bio, os serviços de cartão incluem o link da bio.</p></div>
- {[...new Set(SERVICES.map(s=>s.group))].map(group=><section className="catalog-group" key={group}><h3>{group}</h3>{SERVICES.filter(s=>s.group===group).map(s=>s.id==='custom_arts'?<div key={s.id}><p className="field-help">O card soma o tempo por unidade multiplicado pela quantidade de cada peça. O maior prazo entre as peças vale para o conjunto.</p><div className="catalog-table">{ART_ITEMS.map(a=>{const c=artConfig(w.settings.catalog,a.id);return <CatalogRow key={a.id} id={a.id} label={a.label} prefix="art" minutes={c.minutes} days={c.days}/>;})}</div></div>:<div className="catalog-table" key={s.id}><CatalogRow id={s.id} label={s.id==='digital_card'?'Cartão de visitas digital · sem o link':s.id==='digital_pdf'?'Cartão digital somente PDF · sem o link':s.label} prefix="service" minutes={serviceConfig(w.settings.catalog,s.id).minutes} days={serviceConfig(w.settings.catalog,s.id).days}/>{(s.id==='digital_card'||s.id==='digital_pdf')&&<p className="field-help">Ao selecionar: {hours(servicePlan(w.settings.catalog,s.id).estimate)} no total, incluindo o link da bio obrigatório.</p>}</div>)}</section>)}
+ {[...new Set(SERVICES.map(s=>s.group))].map(group=><section className="catalog-group" key={group}><h3>{group}</h3>{SERVICES.filter(s=>s.group===group).map(s=>s.id==='custom_arts'?<div key={s.id}><p className="field-help">O card soma o tempo por unidade multiplicado pela quantidade de cada peça. O maior prazo entre as peças vale para o conjunto.</p><div className="catalog-table">{[...ART_ITEMS,...customArts].map(a=>{const c=artConfig({...w.settings.catalog,customArts},a.id),isCustom=customArts.some(x=>x.id===a.id);return <CatalogRow key={a.id} id={a.id} label={a.label} prefix="art" minutes={c.minutes} days={c.days} onRemove={isCustom?e=>void removeCustomArt(a.id,e.currentTarget.form):undefined}/>;})}</div><div className="catalog-add-art" style={{marginTop:14,paddingTop:14,borderTop:'1px solid var(--line)',display:'grid',gap:10}}><strong style={{fontSize:14}}>Adicionar nova arte personalizada manualmente</strong><div className="form-grid"><label>Nome da arte<input value={newLabel} onChange={e=>setNewLabel(e.target.value)} maxLength={100} placeholder="Ex.: Banner, Cardápio, Capa de destaque" disabled={busy}/></label><label>Produção · minutos<input type="number" min={1} max={60000} step={1} value={newMinutes} onChange={e=>setNewMinutes(e.target.value)} disabled={busy}/></label><label>Prazo · dias úteis<input type="number" min={1} max={90} step={1} value={newDays} onChange={e=>setNewDays(e.target.value)} disabled={busy}/></label></div>{artError&&<p className="field-help" role="alert" style={{color:'var(--danger, #b42318)'}}>{artError}</p>}<div><button type="button" className="btn" disabled={busy} onClick={e=>void addCustomArt(e.currentTarget.form)}><Plus size={15}/>Adicionar arte</button></div></div></div>:<div className="catalog-table" key={s.id}><CatalogRow id={s.id} label={s.id==='digital_card'?'Cartão de visitas digital · sem o link':s.id==='digital_pdf'?'Cartão digital somente PDF · sem o link':s.label} prefix="service" minutes={serviceConfig(w.settings.catalog,s.id).minutes} days={serviceConfig(w.settings.catalog,s.id).days}/>{(s.id==='digital_card'||s.id==='digital_pdf')&&<p className="field-help">Ao selecionar: {hours(servicePlan(w.settings.catalog,s.id).estimate)} no total, incluindo o link da bio obrigatório.</p>}</div>)}</section>)}
  <p className="field-help">Apresentação Basic ainda sem tempo informado. O pacote Nicho está disponível no cadastro de clientes; registre os entregáveis conforme a contratação.</p>
  <details className="catalog-owners"><summary>Responsáveis padrão por etapa</summary><div className="form-grid">{STAGES.map((name,i)=><label key={i}>{name}<select name={'owner-'+i} defaultValue={stageDefaults(w,i).ownerId}>{w.people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>)}</div></details>
  <div className="settings-footer"><p>Salvar não altera cards já planejados nem a produção já contabilizada.</p><button className="btn primary" disabled={busy}><Check size={17}/>{busy?'Salvando…':'Salvar catálogo'}</button></div><p className="field-help">Prazos de segunda a sexta, a partir do dia seguinte ao cadastro ou liberação da etapa. Feriados não estão configurados.</p>
  </form>;
 }
-function CatalogRow({id,label,prefix,minutes,days}:{id:string;label:string;prefix:string;minutes:number;days:number}){return <div className="catalog-row"><strong>{label}</strong><label>Produção · minutos<input name={prefix+'-min-'+id} type="number" min={1} max={60000} step={1} defaultValue={minutes} required aria-label={'Minutos de '+label}/></label><label>Prazo · {serviceById(id)?.deadlineHours?'horas corridas':'dias úteis'}<input disabled={!!serviceById(id)?.deadlineHours} name={prefix+'-days-'+id} type="number" min={1} max={90} step={1} defaultValue={serviceById(id)?.deadlineHours??days} required aria-label={'Dias úteis de '+label}/></label></div>;}
+function CatalogRow({id,label,prefix,minutes,days,onRemove}:{id:string;label:string;prefix:string;minutes:number;days:number;onRemove?:(e:React.MouseEvent<HTMLButtonElement>)=>void}){return <div className="catalog-row"><strong>{label}</strong><label>Produção · minutos<input name={prefix+'-min-'+id} type="number" min={1} max={60000} step={1} defaultValue={minutes} required aria-label={'Minutos de '+label}/></label><label>Prazo · {serviceById(id)?.deadlineHours?'horas corridas':'dias úteis'}<input disabled={!!serviceById(id)?.deadlineHours} name={prefix+'-days-'+id} type="number" min={1} max={90} step={1} defaultValue={serviceById(id)?.deadlineHours??days} required aria-label={'Dias úteis de '+label}/></label>{onRemove&&<button type="button" className="text-btn" onClick={onRemove}>Remover</button>}</div>;}
