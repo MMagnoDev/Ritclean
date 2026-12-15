@@ -126,7 +126,7 @@ export function TaskDetail({
             />
           )}
           <UrgencyControl key={'urgency-' + a.id} a={a} mutate={mutate} busy={busy} configure={configureSecurity} />
-          <DeleteCard a={a} w={w} mutate={mutate} busy={busy} close={close} configure={configureSecurity} />
+          {leader && <DeleteCard a={a} w={w} mutate={mutate} busy={busy} close={close} configure={configureSecurity} />}
           <div className="detail-tabs">
             <button type="button" className={tab === 'activity' ? 'selected' : ''} onClick={() => setTab('activity')}>
               Atividade

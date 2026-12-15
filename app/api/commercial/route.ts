@@ -56,6 +56,9 @@ export async function POST(r: Request) {
     if (b.command.type === 'saveSale' && old && !isManager(user)) {
       throw new AuthError('Apenas a liderança pode editar o card do cliente.', 403);
     }
+    if (b.command.type === 'deleteSale' && !isManager(user)) {
+      throw new AuthError('Apenas a liderança pode excluir cards.', 403);
+    }
     const documentsOnly = b.command.type === 'attachSaleDocuments';
     const handoff = b.command.type === 'handoffSale';
 
@@ -171,6 +174,15 @@ export async function POST(r: Request) {
       return Response.json({ error: 'Outra atualização ocorreu. Recarregue e tente novamente.' }, { status: 409, headers });
     }
     committed = true;
+    if (b.command.type === 'deleteSale' && old) {
+      const toDelete = [
+        ...Object.values(old.documents ?? {}),
+        ...(old.previousDocuments ?? []).map((entry) => entry.file),
+      ];
+      for (const file of toDelete) {
+        if (file?.key) await deleteBlob(file.key).catch(() => {});
+      }
+    }
     await notifyJourney();
     return Response.json({ data: await withJourneyLinks(data), version: current.version + 1, team: SALES_TEAM }, { headers });
   } catch (e) {

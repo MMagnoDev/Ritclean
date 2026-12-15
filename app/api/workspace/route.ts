@@ -91,8 +91,8 @@ export async function POST(request: Request) {
     command.performedBy = by;
 
     if (['deleteCard', 'restoreCard'].includes(command.type)) {
-      if (!hasPermission(user, 'can_delete')) {
-        throw new AuthError('Sem permissão para excluir ou restaurar cards. Solicite ao CEO.', 403);
+      if (!isManager(user) || !hasPermission(user, 'can_delete')) {
+        throw new AuthError('Apenas a liderança pode excluir ou restaurar cards.', 403);
       }
     } else if (['moveCard', 'confirmDayPlan', 'scheduleCorrection', ...SUPPORT_COMMANDS].includes(command.type)) {
       if (!hasPermission(user, 'can_move') && !hasPermission(user, 'can_edit')) {
