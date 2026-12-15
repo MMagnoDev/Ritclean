@@ -45,9 +45,6 @@ export async function POST(r: Request) {
       command: Record<string, unknown>;
     };
     if (!b.command || typeof b.command.type !== 'string') throw new Error('Ação inválida.');
-    if (b.command.type === 'renameSale' && !isManager(user)) {
-      throw new AuthError('Apenas a liderança pode editar o nome do cliente.', 403);
-    }
     const current = await readBusiness('commercial');
     if (b.version !== current.version) {
       return Response.json(
@@ -56,6 +53,9 @@ export async function POST(r: Request) {
       );
     }
     const old = current.data.sales.find((s) => s.id === b.command.id);
+    if (b.command.type === 'saveSale' && old && !isManager(user)) {
+      throw new AuthError('Apenas a liderança pode editar o card do cliente.', 403);
+    }
     const documentsOnly = b.command.type === 'attachSaleDocuments';
     const handoff = b.command.type === 'handoffSale';
 

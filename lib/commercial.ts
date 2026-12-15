@@ -89,13 +89,6 @@ export function commercialCommand(previous:Commercial,c:Record<string,unknown>,l
  }
  if(c.type==='closeDay'||c.type==='reopenDay')throw new Error('Toda venda registrada já conta nos resultados. O fechamento diário foi dispensado.');
  if(!leaderName)throw new Error('Acesso de liderança necessário.');
- if(c.type==='renameSale'){
-  const sale=w.sales.find(s=>s.id===c.id);if(!sale)throw new Error('Venda não encontrada.');
-  if(sale.projectId)throw new Error('Venda já encaminhada. Edite o nome diretamente no card do projeto.');
-  const name=required(c.client,'o nome do cliente',120);
-  if(name!==sale.client){sale.client=name;sale.updatedAt=at;}
-  return w;
- }
  if(c.type==='setGoal'){
   const month=String(c.month);if(!/^\d{4}-\d{2}$/.test(month))throw new Error('Mês inválido.');validDate(month+'-01');
   w.goals={...w.goals,[month]:{monthlyCents:cents(c.monthly,'a meta mensal'),by:leaderName,at}};return w;
