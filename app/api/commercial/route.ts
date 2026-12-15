@@ -7,7 +7,7 @@ import { prepareSaleHandoff } from '../../../lib/commercial-handoff';
 import { readWorkspace, writeWorkspace } from '../../../lib/workspace-store';
 import { getMemoryStore, type AttachmentRecord } from '../../../lib/memory-store';
 import { deleteBlob, getSupabaseAdmin } from '../../../lib/supabase';
-import { AuthError, hasPermission, isManager, requireAuth } from '../../../lib/auth';
+import { AuthError, hasPermission, requireAuth } from '../../../lib/auth';
 import { ensureClientDriveFolder } from '../../../lib/google-drive';
 
 export const dynamic = 'force-dynamic';
@@ -53,11 +53,11 @@ export async function POST(r: Request) {
       );
     }
     const old = current.data.sales.find((s) => s.id === b.command.id);
-    if (b.command.type === 'saveSale' && old && !isManager(user)) {
+    if (b.command.type === 'saveSale' && old && user.role !== 'ceo') {
       throw new AuthError('Apenas a liderança pode editar o card do cliente.', 403);
     }
-    if (b.command.type === 'deleteSale' && !isManager(user)) {
-      throw new AuthError('Apenas a liderança pode excluir cards.', 403);
+    if (b.command.type === 'deleteSale' && user.role !== 'ceo') {
+      throw new AuthError('Apenas os líderes autorizados podem excluir cards.', 403);
     }
     const documentsOnly = b.command.type === 'attachSaleDocuments';
     const handoff = b.command.type === 'handoffSale';

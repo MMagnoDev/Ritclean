@@ -11,8 +11,9 @@ export type Access = {
   user?: AuthUser;
 };
 
-export const LeadershipContext = createContext<{ leader: boolean; unlock: () => Promise<boolean> }>({
+export const LeadershipContext = createContext<{ leader: boolean; ceo: boolean; unlock: () => Promise<boolean> }>({
   leader: false,
+  ceo: false,
   unlock: async () => false,
 });
 

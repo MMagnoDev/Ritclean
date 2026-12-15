@@ -72,7 +72,7 @@ export function TaskDetail({
   open: (id: string, tab?: string) => void;
   initialTab: string;
 }) {
-  const { leader, unlock } = useLeadership();
+  const { leader, ceo, unlock } = useLeadership();
   const [tab, setTab] = useState(initialTab);
   const [edit, setEdit] = useState(false);
   const [prevKey, setPrevKey] = useState(`${a.id}|${initialTab}|${fileRequest}`);
@@ -126,7 +126,7 @@ export function TaskDetail({
             />
           )}
           <UrgencyControl key={'urgency-' + a.id} a={a} mutate={mutate} busy={busy} configure={configureSecurity} />
-          {leader && <DeleteCard a={a} w={w} mutate={mutate} busy={busy} close={close} configure={configureSecurity} />}
+          {ceo && <DeleteCard a={a} w={w} mutate={mutate} busy={busy} close={close} configure={configureSecurity} />}
           <div className="detail-tabs">
             <button type="button" className={tab === 'activity' ? 'selected' : ''} onClick={() => setTab('activity')}>
               Atividade

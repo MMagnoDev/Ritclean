@@ -182,7 +182,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const showTabs=['overview','week','projects','metrics','analysis','intake','deliveries'].includes(view);
  const isSupervisorTitle=currentUser?.role==='supervisor'||currentUser?.id==='b3ec3030-edb6-4db6-b219-c8bab4e71b8f';
  const roleLabel=isSupervisorTitle?'Supervisora':currentUser?.role==='ceo'?'CEO':'Colaborador';
- return <PinCenter user={currentUser}><LeadershipContext.Provider value={{leader,unlock}}><div className={'app-shell '+(leader?'leader-mode':'team-mode')}>
+ return <PinCenter user={currentUser}><LeadershipContext.Provider value={{leader,ceo:currentUser?.role==='ceo',unlock}}><div className={'app-shell '+(leader?'leader-mode':'team-mode')}>
   {mobile&&<div className="sidebar-scrim" onClick={()=>setMobile(false)}/>}
   <aside className={'sidebar'+(mobile?' open':'')}>
    <button className="brand" onClick={()=>go('overview')} aria-label="RitClean início"><span className="brand-mark"><i/><i/><i/><i/></span>RitClean<span className="brand-dot">.</span></button>
