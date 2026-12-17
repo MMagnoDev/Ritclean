@@ -119,4 +119,19 @@ const deleted=applyTrashCommand(fixed,{type:'deleteCard',id:late.id,performedBy:
 assert.equal(completedMaterials(deleted.activities).some(d=>d.activityId===late.id),false);
 const restored=applyTrashCommand(deleted,{type:'restoreCard',id:late.id,performedBy:'Gestor'});
 assert.equal(completedMaterials(restored.activities).some(d=>d.activityId===late.id),true);
+
+// Reused or reassigned cards with a prior sent delivery (or different owner/day) must keep distinct keys.
+let reused=seedWorkspace();const rid=reused.activities[0].id;
+reused.activities[0].ownerId='magno';reused.activities[0].scheduled='2026-12-07';reused.activities[0].estimate=60;
+reused=applyCommand(reused,{type:'ready',id:rid});
+reused.activities[0].deliveries[0].readyAt='2026-12-07T17:00:00Z';
+reused.activities[0].deliveries[0].sentAt='2026-12-07T18:00:00Z';
+reused.activities[0].ownerId='gabriel';reused.activities[0].scheduled='2026-12-17';reused.activities[0].status='doing';reused.activities[0].estimate=45;
+reused=applyCommand(reused,{type:'ready',id:rid});
+assert.equal(completedMaterials(reused.activities).length,2);
+assert.notEqual(reused.activities[0].deliveries[0].productionKey,reused.activities[0].deliveries[1].productionKey);
+assert.equal(dailyProduction(reused,'magno','2026-12-07','all','2026-12-17').produced,60);
+assert.equal(dailyProduction(reused,'gabriel','2026-12-17','all','2026-12-17').planned,45);
+assert.equal(dailyProduction(reused,'gabriel','2026-12-17','all','2026-12-17').produced,45);
+
 console.log('Passed: production thresholds, frozen weights/owners/deadlines, timer independence, round deduplication, internal returns, support transport, feedback, email resends, São Paulo dates, punctuality, daily/monthly grades, filters, missing historical data and trash restoration.');

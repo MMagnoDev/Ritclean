@@ -8,7 +8,7 @@ export function scheduleCorrection(previous:Workspace,c:Command,by:string,at:str
   const owner=previous.people.find(p=>p.id===c.ownerId&&!isHolding(p));
   if(!owner)throw new Error('Selecione o designer responsável pela correção.');
   const scheduled=validDate(c.scheduled),instructions=required(c.instructions,'o item e o ajuste necessário',2000);
-  if(scheduled<dateKey(new Date(at))||[0,6].includes(new Date(scheduled+'T12:00Z').getUTCDay()))throw new Error('Escolha hoje ou um dia útil futuro para a correção.');
+  if(scheduled<dateKey(new Date(at))||(owner.id!=='magno'&&[0,6].includes(new Date(scheduled+'T12:00Z').getUTCDay())))throw new Error('Escolha hoje ou um dia útil futuro para a correção.');
   if(previous.activities.some(a=>!a.deleted&&!isClosed(a)&&a.correction?.sourceId===source.id&&a.correction.instructions===instructions&&a.ownerId===owner.id&&a.scheduled===scheduled))throw new Error('Esta correção já está na agenda do designer.');
   const w=structuredClone(previous);
   const correction={assignedTo:owner.id,sourceId:source.id,item:activityLabel(source),instructions,requestedBy:by};

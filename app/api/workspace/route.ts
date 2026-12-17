@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       if (user.role !== 'ceo') {
         throw new AuthError('Apenas os líderes autorizados podem excluir ou restaurar cards.', 403);
       }
-    } else if (['moveCard', 'confirmDayPlan', 'scheduleCorrection', ...SUPPORT_COMMANDS].includes(command.type)) {
+    } else if (['moveCard', 'confirmDayPlan', 'scheduleCorrection', 'reorderDay', ...SUPPORT_COMMANDS].includes(command.type)) {
       if (!hasPermission(user, 'can_move') && !hasPermission(user, 'can_edit')) {
         throw new AuthError('Sem permissão para mover ou planejar cards. Solicite ao CEO.', 403);
       }

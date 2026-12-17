@@ -1,4 +1,4 @@
-import {hours, inProduction, isHolding, isLeader, revisions, validDate, type Activity, type Command, type Workspace} from './model.ts';
+import {hours, inProduction, isHolding, isLeader, nextProductionKey, revisions, validDate, type Activity, type Command, type Workspace} from './model.ts';
 
 import {isWeekday, minimumPlanMinutes} from './production-goals.ts';
 export {DAILY_MINIMUM, PLAN_START} from './production-goals.ts';
@@ -25,7 +25,7 @@ export function plannedRounds(a:Activity){
       if (!rounds.has(key)) rounds.set(key, {owner: d.readyBy, day: d.scheduled, minutes: d.productionMinutes});
     }
     if (inProduction(a)) {
-      const key = a.workKind === 'resend' ? a.id + ':resend:' + (a.resendCount ?? 1) : a.id + ':round:' + revisions(a);
+      const key = nextProductionKey(a);
       rounds.set(key, {owner: a.ownerId, day: a.scheduled, minutes: a.estimate});
     }
     return rounds;

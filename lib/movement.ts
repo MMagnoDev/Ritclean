@@ -65,7 +65,7 @@ export function applyMoveCommand(previous:Workspace,c:Command,actorId?:string):W
   const service=serviceId?servicePlan(s.settings.catalog,serviceId,c.artItems):null;
   const estimate=service?.estimate??estimateForStage(stage,c.estimate),due=validDate(c.due),scheduled=!isHolding(s.people.find(p=>p.id===ownerId))&&c.plan==='schedule'?validDate(c.scheduled):'';
   if(scheduled&&scheduled>due)throw new Error('O dia de produção deve ser anterior ou igual ao prazo.');
-  if(scheduled&&[0,6].includes(new Date(scheduled+'T12:00:00Z').getUTCDay()))throw new Error('Escolha um dia de produção de segunda a sexta.');
+  if(scheduled&&ownerId!=='magno'&&[0,6].includes(new Date(scheduled+'T12:00:00Z').getUTCDay()))throw new Error('Escolha um dia de produção de segunda a sexta.');
   if(scheduled&&scheduled<dateKey())throw new Error('Escolha hoje ou um dia futuro para a produção.');
   if(result==='changes'&&existing&&isRevision(existing)&&['changes','queued','todo','doing'].includes(existing.status))throw new Error('Esta alteração já está em produção. Escolha Apenas mover para reorganizar sem contar outra rodada.');
   const workKind=destination.kind==='revision'?'revision':destination.kind==='resend'?'resend':'initial';

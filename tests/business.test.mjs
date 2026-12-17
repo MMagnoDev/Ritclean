@@ -28,7 +28,7 @@ assert.equal(totals.sellers.reduce((n,p)=>n+p.totalCents,0),138000);
 assert.throws(()=>run(w,close,null,at));w=run(w,{...sale,id:w.sales[0].id},null,at);assert.equal(w.sales.length,1);
 assert.throws(()=>run(w,{type:'reopenDay',day,sellerId:'gustavo',reason:'Corrigir condições'},'Raquel',at));assert.equal(commercialTotals(w,day).month.count,1);
 w=run(w,{...sale,client:'À vista',sellerId:'raquel',assistantId:'',method:'cash',gross:1000},null,at);assert.equal(w.sales.at(-1).netCents,100000);
-assert.deepEqual(SALES_TEAM.map(p=>p.name),['Raquel','Gustavo','Mariana','Stefanie']);
+assert.deepEqual(SALES_TEAM.map(p=>p.name),['Raquel','Gustavo','Mariana','Stefanie','Alice']);
 let bills=emptyPayments();assert.deepEqual(paymentAlerts(bills,day),[]);assert.equal(bills.bills[0].amountCents,null);
 bills=paymentCommand(bills,{type:'saveBill',id:'chatgpt',name:'ChatGPT',amount:99,dueDay:1},'Raquel',at);
 assert.equal(paymentAlerts(bills,'2026-11-30')[0].when,'tomorrow');assert.equal(paymentAlerts(bills,'2026-12-01')[0].when,'today');assert.equal(paymentAlerts(bills,'2026-12-02').length,0);

@@ -6,7 +6,7 @@ export function prepareSaleHandoff(w:Workspace,s:Sale,c:Record<string,unknown>,b
  if(c.attested!==true)throw new Error('Confirme pacote, condições, documentos e planejamento.');
  const person=w.people.find(p=>p.id===c.ownerId);if(!person||isHolding(person))throw new Error('Selecione o colaborador de produção.');
  const due=validDate(c.due),scheduled=validDate(c.scheduled),firstDelivery=validDate(c.firstDelivery);
- if(scheduled<dateKey()||scheduled>due||[0,6].includes(new Date(scheduled+'T12:00:00Z').getUTCDay()))throw new Error('Escolha um dia útil de produção, de hoje até o prazo.');
+ if(scheduled<dateKey()||scheduled>due||(c.ownerId!=='magno'&&[0,6].includes(new Date(scheduled+'T12:00:00Z').getUTCDay())))throw new Error('Escolha um dia útil de produção, de hoje até o prazo.');
  const next=applyCommand(w,{...c,type:'create',name:s.client,agency:s.agency,phone:s.phone,packageName:s.packageName,hasPromises:s.hasSpecial,specialConditions:s.special,agreedDeadlines:required(c.agreedDeadlines,'os prazos combinados',3000),deliverables:required(c.deliverables,'as entregas contratadas',10000),firstDelivery,due,scheduled,queued:false});
  const p=next.projects.at(-1)!,a=next.activities.at(-1)!;
  // The sale already has a client folder before production starts.

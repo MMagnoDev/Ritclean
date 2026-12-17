@@ -10,7 +10,11 @@ export function productionStartBlock(w:Workspace,id:string,today=dateKey(),start
  if(!d)return 'Inicie as atividades do dia na sua aba antes de dar start.';
  const day=plannedDay(d);
  if(a.scheduled!==day)return 'Conclua e encerre o dia de produção '+day.split('-').reverse().join('/')+' antes de iniciar outro dia.';
- if(pendingProduction(w,a.ownerId,day).some(t=>t.scheduled<day))return 'Há atividades de um dia anterior. O suporte deve revisar o planejamento antes deste início.';
+ const older=pendingProduction(w,a.ownerId,day).filter(t=>t.scheduled<day);
+ if(older.length){
+  const list=older.slice(0,3).map(t=>`${w.projects.find(p=>p.id===t.projectId)?.name??'Atividade'} (${t.scheduled.split('-').reverse().join('/')})`).join(', ');
+  return `Há ${older.length} atividade(s) pendente(s) de dia anterior (${list}${older.length>3?'…':''}). O suporte deve reagendar ou mover antes deste início.`;
+ }
  return '';
 }
 export type ProductionAttention={ownerId:string;name:string;productionDay:string;lastCompletedAt:string;minutes:number;pending:number;incomplete:boolean;reason:string};

@@ -71,7 +71,7 @@ export function transferCommand(previous:Workspace,c:Command,by:string,at:string
   const target=w.people.find(p=>p.id===c.targetOwner&&!isHolding(p));
   if(!target)throw new Error('Selecione o responsável de destino.');
   const day=c.queue===true?'':validDate(c.targetDay);
-  if(day&&[0,6].includes(new Date(day+'T12:00Z').getUTCDay()))throw new Error('Escolha um dia útil para a produção.');
+  if(day&&target.id!=='magno'&&[0,6].includes(new Date(day+'T12:00Z').getUTCDay()))throw new Error('Escolha um dia útil para a produção.');
   if(day===a.scheduled&&target.id===a.ownerId)throw new Error('Escolha uma data ou responsável diferente.');
   const reason=required(c.reason,'o motivo do remanejamento',1000);
   requests.push({id:uid(),owner:a.ownerId,day:a.scheduled,sessionId:shift.id,sourceId:a.id,label:taskName(w,a),minutes:a.estimate,cycle:cycleKey(a),targetOwner:target.id,targetDay:day,by,at,reason,state:'pending'});

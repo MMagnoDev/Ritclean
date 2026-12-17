@@ -53,7 +53,7 @@ export type Delivery = {executionExcluded?:boolean; metricsRetained?:boolean;met
 export type Deletion = { id: string; deletedAt: string; expiresAt: string; deletedBy: string };
 export type DeletionRecord = Deletion & { activityId: string; projectId: string; projectName: string; agency: string; stage: number; actorId?: string; restoredAt?: string; restoredBy?: string; restoredActorId?: string; purgedAt?: string };
 export type Urgency = { at: string; by: string; actorId?: string };
-export type Activity = {customProcess?:CustomProcess;correction?:import('./corrections').Correction;executionCycleStartedAt?:string;timeAudit?:TimeAudit[];metricsStartAt?:string;dueAt?:string; recordedMinutes?:number; revisionCount?:number; serviceId?:string;artItems?:string[];serviceComponents?:ServiceComponent[]; resendCount?:number; workKind?: 'initial'|'revision'|'resend'; urgent?: Urgency; deleted?: Deletion; completionLink?:string; completionLinkNotApplicable?:boolean; id: string; projectId: string; stage: number; ownerId: string; status: Status; estimate: number; due: string; scheduled: string; priority: 'normal' | 'high'; decisions: Decision[]; logs: Log[]; timer: { at: string; kind: 'initial' | 'revision' } | null; createdAt: string; approvedAt?: string; targetWeek?: string; leadDays?: number; deliveries?: Delivery[] };
+export type Activity = {dayOrder?:number;customProcess?:CustomProcess;correction?:import('./corrections').Correction;executionCycleStartedAt?:string;timeAudit?:TimeAudit[];metricsStartAt?:string;dueAt?:string; recordedMinutes?:number; revisionCount?:number; serviceId?:string;artItems?:string[];serviceComponents?:ServiceComponent[]; resendCount?:number; workKind?: 'initial'|'revision'|'resend'; urgent?: Urgency; deleted?: Deletion; completionLink?:string; completionLinkNotApplicable?:boolean; id: string; projectId: string; stage: number; ownerId: string; status: Status; estimate: number; due: string; scheduled: string; priority: 'normal' | 'high'; decisions: Decision[]; logs: Log[]; timer: { at: string; kind: 'initial' | 'revision' } | null; createdAt: string; approvedAt?: string; targetWeek?: string; leadDays?: number; deliveries?: Delivery[] };
 export type Project = { driveFolderId?:string; driveFolderUrl?:string; hasDeposit?:boolean; approvedLogo?:import('./approved-logo').ApprovedLogo; nameChanges?:import('./project-name').NameChange[]; noteAcknowledgements?:NoteAcknowledgement[]; clientType?:'legacy'|'new';phone?:string;transition?:Transition; agreedDeadlines?:string;firstDelivery?:string;deliverables?:string;hasPromises?:boolean; packageName?:PackageName; packageUpdatedAt?:string; importantNotes?:string; importantNotesUpdatedAt?:string; specialConditions?:string; specialConditionsUpdatedAt?:string; originalStages?:number[]; workflowMode?:'flexible'; finished?:{at:string;by:string;activityId:string}; id: string; name: string; agency: string; description: string; briefing?: string; briefingUpdatedAt?: string; color: string; stages: number[]; createdAt: string };
 export type Event = { attachments?:{id:string;name:string}[]; actorId?: string; id: string; activityId: string; at: string; text: string };
 export type Workspace = { decemberProductionRepaired?:boolean; transferRequests?:import("./day-transfers").TransferRequest[]; transferNotices?:import("./day-transfers").TransferNotice[]; planChanges?:Record<string,import("./day-plan").PlanChange[]>; fillHistory?:Record<string,import("./day-plan").FillCycle[]>; dayReleases?:Record<string,import("./day-plan").DayRelease>; planTotals?:Record<string,number>; productionAttention?:ProductionAttention[];deliveryServiceVersion?:number; dailySummaries?:Record<string,DailyTimeSummary>; activityPlanVersion?:number; weeklyCapacityVersion?:number; holdingVersion?:number; archivedPeople?:(Person&{removedAt:string;removedBy:string})[]; workDays?:WorkDay[]; movements?:Movement[]; deletionHistory?: DeletionRecord[]; people: Person[]; projects: Project[]; activities: Activity[]; events: Event[]; settings: { executionResetAt?:string;metricsStartAt?:string; catalog?:CatalogSettings; estimates: number[]; owners: string[]; leadDays?: number[] }; demo: boolean; setupVersion?: number };
@@ -179,6 +179,15 @@ function applyCommandCore(previous: Workspace, c: Command): Workspace {
     s.activities.push({ id, projectId, stage, ...customProcessFields(stage,c), ownerId: owner(c.ownerId), status: plan?.kind==='revision'?'changes':c.queued === true ? 'queued' : 'todo', estimate: plan?.estimate??estimateForStage(stage,c.estimate), ...(plan?plannedService(plan):{}), ...(plan?.deadlineHours?{dueAt:new Date(Date.parse(now)+plan.deadlineHours*3600000).toISOString()}:{}), due: plan?.deadlineHours?dateKey(new Date(Date.parse(now)+plan.deadlineHours*3600000)):date, scheduled: c.queued === true ? '' : validDate(c.scheduled || date), ...(c.queued === true ? {targetWeek:weekStart(validDate(c.targetWeek || date))} : {}), priority: c.priority === 'high' ? 'high' : 'normal', decisions: [], logs: [], timer: null, createdAt: now });
     event(id, c.queued === true ? 'Projeto recebido na fila de entrada, aguardando programação.' : 'Projeto criado e primeira atividade distribuída.'); return s;
   }
+  if (c.type === 'reorderDay') {
+    if (!Array.isArray(c.ids) || c.ids.length < 2 || c.ids.length > 200) throw new Error('Lista de ordenação inválida.');
+    const items = c.ids.map(id => s.activities.find(a => a.id === id && !a.deleted)).filter((a): a is Activity => !!a);
+    if (items.length !== c.ids.length) throw new Error('Atividade não encontrada para reordenar.');
+    const day = items[0].scheduled;
+    if (!day || items.some(a => a.scheduled !== day)) throw new Error('A reordenação só pode ser feita dentro do mesmo dia.');
+    items.forEach((a, index) => { a.dayOrder = index; });
+    return s;
+  }
   const a = s.activities.find(a => a.id === c.id); if (!a) throw new Error('Atividade não encontrada.');
   if(isHolding(s.people.find(p=>p.id===a.ownerId))&&['timer','log','ready','approve','changes'].includes(c.type))throw new Error('Designe um colaborador antes de iniciar, concluir ou avaliar a produção.');
   if (a.deleted) throw new Error('Este card está na lixeira. Restaure-o antes de alterar.');
@@ -189,7 +198,7 @@ function applyCommandCore(previous: Workspace, c: Command): Workspace {
       if (!['queued','todo','doing','changes'].includes(a.status)) throw new Error('Esta entrega está fora da produção.');
       const scheduled = validDate(c.scheduled);
       if (a.status === 'queued') a.status = 'todo';
-      if (scheduled !== a.scheduled) { a.scheduled = scheduled; event(a.id, `Dia de trabalho alterado para ${scheduled.split('-').reverse().join('/')}. Prazo de entrega mantido.`); }
+      if (scheduled !== a.scheduled) { a.scheduled = scheduled; delete a.dayOrder; event(a.id, `Dia de trabalho alterado para ${scheduled.split('-').reverse().join('/')}. Prazo de entrega mantido.`); }
       break;
     }
     case 'reassign': {
@@ -388,12 +397,26 @@ export function metricActivities(list:Activity[],person:string):MetricActivity[]
  return list.map(a=>{const first=firstEvaluation(a);return {...a,metricFirstDecision:first&&(first.ownerId??a.ownerId)===person?first:null,decisions:a.decisions.filter(d=>(d.ownerId??a.ownerId)===person),logs:a.logs.filter(l=>(l.ownerId??a.ownerId)===person),timer:a.ownerId===person?a.timer:null,approvedAt:a.decisions.some(d=>d.type==='approved'&&(d.ownerId??a.ownerId)===person)?a.approvedAt:undefined};}).filter(a=>a.ownerId===person||a.decisions.length>0||a.logs.length>0);
 }
 
+// Generate a production key that blocks same-round double counting on the same
+// un-sent execution while keeping distinct keys for reused, reassigned, or post-send work.
+export function nextProductionKey(a:Activity){
+ const workKind=a.workKind??(isRevision(a)?'revision':'initial');
+ const baseKey=workKind==='resend'?`${a.id}:resend:${a.resendCount??1}`:`${a.id}:round:${revisions(a)}`;
+ const active=a.deliveries?.filter(d=>!d.returnedAt&&!d.metricsExcluded)??[];
+ const collides=active.some(d=>(d.productionKey??`${a.id}:round:${d.round}`)===baseKey&&(d.readyBy!==a.ownerId||d.scheduled!==a.scheduled));
+ if(!collides)return baseKey;
+ const scoped=`${baseKey}:${a.ownerId}:${a.scheduled}`;
+ const sameScoped=active.filter(d=>d.productionKey===scoped||d.productionKey?.startsWith(scoped+'#'));
+ if(!sameScoped.length||sameScoped.some(d=>!d.sentAt))return sameScoped.at(-1)?.productionKey??scoped;
+ return `${scoped}#${sameScoped.length+1}`;
+}
+
 // Freeze the production weight, designer, scheduled day and deadline at completion.
 // A repeat submission of the same round cannot manufacture extra production.
 export function productionDelivery(a:Activity,at:string,countsAsProduction=true):Delivery{
  countsAsProduction=countsAsProduction&&!a.correction;
  const workKind=a.workKind??(isRevision(a)?'revision':'initial');
- const productionKey=workKind==='resend'?`${a.id}:resend:${a.resendCount??1}`:`${a.id}:round:${revisions(a)}`;
+ const productionKey=nextProductionKey(a);
  const earlier=a.deliveries?.find(d=>d.productionKey===productionKey&&d.productionMinutes!==undefined&&!d.returnedAt);
  const previousAt=a.deliveries?.filter(d=>!d.returnedAt).at(-1)?.readyAt;
  const execution=currentExecutionLogs({...a,logs:metricLogs(a)}).filter(l=>(!previousAt||l.at>previousAt));

@@ -1,5 +1,5 @@
 import {dateKey,required,validDate,PACKAGES,weekStart,shiftDate,uid} from './model';
-export const SALES_TEAM=[{id:'raquel',name:'Raquel',role:'Líder comercial'},{id:'gustavo',name:'Gustavo',role:'Vendedor'},{id:'mariana',name:'Mariana',role:'Vendedora'},{id:'stefanie',name:'Stefanie',role:'Vendedora'}];
+export const SALES_TEAM=[{id:'raquel',name:'Raquel',role:'Líder comercial'},{id:'gustavo',name:'Gustavo',role:'Vendedor'},{id:'mariana',name:'Mariana',role:'Vendedora'},{id:'stefanie',name:'Stefanie',role:'Vendedora'},{id:'alice',name:'Alice',role:'Pós-venda'}];
 export const CREDIT_BASE_PERCENT=5;
 export type Fee={installments:number;percent:number;fixedCents:number};
 export type SaleDocument={key:string;name:string;size:number;mime:string;at:string;url?:string;notApplicable?:boolean};
