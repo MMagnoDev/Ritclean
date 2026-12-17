@@ -13,6 +13,7 @@ import { safeHref } from '../lib/utils';
 import { Avatar, Badge, displayDate, Empty, Modal, PageBadge, shortDate, type DashboardData, type Mutate, type View } from './dashboard-shared';
 import { ApprovalPanel, Metrics } from './metrics-view';
 import { TaskDetail } from './task-detail';
+import {SALES_TEAM,upcomingBirthdays,type BirthdayReminder,type Commercial} from '../lib/commercial';
 import {CommercialPanel} from './commercial';
 import {NewClients} from './new-clients';
 import {PaymentAgenda} from './payment-agenda';
@@ -87,6 +88,25 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const leader=!!data?.access?.leader;
  const canClients=hasPermission(currentUser,'can_manage_clients')||hasPermission(currentUser,'can_edit');
  const canMove=hasPermission(currentUser,'can_move')||hasPermission(currentUser,'can_edit');
+ const showBirthdayPopup=leader||canClients||canMove;
+ const [birthdayAlerts,setBirthdayAlerts]=useState<BirthdayReminder[]>([]);
+ const [birthdayModal,setBirthdayModal]=useState(false);
+ useEffect(()=>{
+  if(!showBirthdayPopup)return;
+  let active=true;
+  const today=dateKey(),storageKey='ritclean:birthday-popup:'+today;
+  fetch('/api/commercial').then(r=>r.ok?r.json():null).then((body:{data?:Commercial}|null)=>{
+   if(!active||!body?.data?.sales)return;
+   const items=upcomingBirthdays(body.data.sales,today,7);
+   if(!items.length)return;
+   const signature=items.map(b=>b.saleId).join(',');
+   let dismissed='';try{dismissed=window.localStorage.getItem(storageKey)??'';}catch{}
+   if(dismissed===signature)return;
+   setBirthdayAlerts(items);setBirthdayModal(true);
+  }).catch(()=>{});
+  return()=>{active=false;};
+ },[showBirthdayPopup]);
+ const dismissBirthdayModal=()=>{setBirthdayModal(false);try{window.localStorage.setItem('ritclean:birthday-popup:'+dateKey(),birthdayAlerts.map(b=>b.saleId).join(','));}catch{}};
  const unlock=()=>new Promise<boolean>(resolve=>{accessWaiters.current.push(resolve);setAccessDialog(true);});
  const [taskTab,setTaskTab]=useState('activity');
  const [flowTab,setFlowTab]=useState<DeliveryBucket>('ready');
@@ -255,6 +275,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
   {w&&task&&w.activities.find(a=>a.id===task)&&<TaskDetail fileRequest={fileRequest} configureSecurity={()=>{setTask(null);go('security');}} initialTab={taskTab} a={w.activities.find(a=>a.id===task)!} w={w} mutate={mutate} busy={busy} close={()=>setTask(null)} open={openTask}/>}
   {w&&create&&<CreateModal queuedByDefault={view==='intake'} w={w} selectedPerson={person} week={createDate||week} close={()=>{setCreate(false);setCreateDate('');}} mutate={mutate} busy={busy}/>}
   {w&&personModal&&<PersonModal person={personModal} close={()=>setPersonModal(null)} mutate={mutate} busy={busy}/>}
+  {birthdayModal&&birthdayAlerts.length>0&&<Modal title="Aniversários de clientes" subtitle="Lembrete para o time comercial e suporte (hoje e próximos 7 dias)." onClose={dismissBirthdayModal}><div style={{display:'grid',gap:10}}>{birthdayAlerts.map(b=><div key={b.saleId} style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'center',justifyContent:'space-between',padding:'10px 12px',borderRadius:8,background:b.daysUntil===0?'#fff4e9':'#f5f6f9',border:'1px solid var(--border)'}}><div><strong>{b.client}</strong> <small>({b.agency})</small><div style={{fontSize:12,color:'var(--muted)'}}>Tel.: {b.phone} · Vendedor: {SALES_TEAM.find(p=>p.id===b.sellerId)?.name??b.sellerId}</div></div><span className={'badge '+(b.daysUntil===0?'doing':'todo')}>{b.daysUntil===0?'Hoje! '+b.nextBirthday.slice(8,10)+'/'+b.nextBirthday.slice(5,7):b.daysUntil===1?'Amanhã · '+b.nextBirthday.slice(8,10)+'/'+b.nextBirthday.slice(5,7):`Em ${b.daysUntil} dias · ${b.nextBirthday.slice(8,10)}/${b.nextBirthday.slice(5,7)}`}</span></div>)}<div className="form-footer"><button type="button" className="btn" onClick={()=>{dismissBirthdayModal();go('commercial');}}>Abrir Comercial</button><button type="button" className="btn primary" onClick={dismissBirthdayModal}>Entendi</button></div></div></Modal>}
   {help&&<Modal title="Seu time, no mesmo ritmo." subtitle="Um roteiro simples para explorar o espaço." onClose={()=>setHelp(false)}><div className="help-content">{[['1','Monte seu time','Na aba Equipe, ajuste os nomes, funções e horas disponíveis por semana.'],['2','Distribua as atividades','Crie o projeto e escolha página, etapa, responsável e datas. Distribua os cartões de segunda a sexta; as etiquetas mostram o status. Mudar o dia de trabalho preserva o prazo e o histórico.'],['3','Acompanhe a entrega','O colaborador usa Concluir trabalho. O material sai da produção e entra em Material pronto. Supervisores ou colaboradores autorizados usam Mover para registrar o envio ou escolher outro destino.'],['4','Aprove ou peça ajustes','No card, clique em Mover para escolher qualquer etapa ou setor, pular etapas e registrar o resultado do cliente. Apenas mover não conta como avaliação. Projeto finalizado encerra as entregas contratadas.'],['5','Aprenda com os números','As métricas separam aprovação na primeira entrega, rodadas de alteração e tempo de execução. A espera pelo cliente não entra no cronômetro.']].map(([n,t,d])=><div className="help-step" key={n}><span>{n}</span><div><h3>{t}</h3><p>{d}</p></div></div>)}<div className="info-box"><Sparkles size={19}/><span>O acesso usa contas individuais (CEO, Supervisor e Colaborador). Supervisores possuem permissão total de edição e remoção operacionais; somente o CEO acessa o Painel Admin para elevar cargos e conceder privilégios.</span></div></div></Modal>}
   {accessDialog&&<LeadershipDialog done={finishAccess}/>}
   {w&&pendingOperation&&<OperationConfirm command={pendingOperation.command} w={w} currentUserName={currentUser?.name} done={pendingOperation.done}/>}
