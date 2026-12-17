@@ -184,7 +184,8 @@ function applyCommandCore(previous: Workspace, c: Command): Workspace {
     const items = c.ids.map(id => s.activities.find(a => a.id === id && !a.deleted)).filter((a): a is Activity => !!a);
     if (items.length !== c.ids.length) throw new Error('Atividade não encontrada para reordenar.');
     const day = items[0].scheduled;
-    if (!day || items.some(a => a.scheduled !== day)) throw new Error('A reordenação só pode ser feita dentro do mesmo dia.');
+    const sameWeekend = !['1','2','3','4','5'].includes(String(new Date(day+'T12:00:00Z').getUTCDay())) && items.every(a => [0,6].includes(new Date(a.scheduled+'T12:00:00Z').getUTCDay()) && weekStart(a.scheduled) === weekStart(day));
+    if (!day || (!sameWeekend && items.some(a => a.scheduled !== day))) throw new Error('A reordenação só pode ser feita dentro do mesmo dia.');
     items.forEach((a, index) => { a.dayOrder = index; });
     return s;
   }

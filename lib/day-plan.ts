@@ -90,7 +90,7 @@ export function continuingDay(w:Workspace,owner:string,day:string){
   return w.workDays?.find(d=>d.ownerId===owner&&!d.endedAt&&d.productionDay===day);
 }
 export function releaseBlock(w: Workspace, owner: string, day: string, status = planStatus(w, owner, day)) {
-  if (status.exempt || continuingDay(w,owner,day)) return '';
+  if (status.exempt || continuingDay(w,owner,day) || (owner === 'magno' && !isWeekday(day))) return '';
   if (status.released) return dayAuthorized(w,owner,day) ? '' : 'O suporte confirmou o preenchimento. Aguarde a liderança autorizar o início da jornada.';
   const receipt=releaseReceipt(w,owner,day);
   if(receipt&&status.remaining)return 'Esta agenda foi liberada e depois alterada. Faltam '+hours(status.remaining)+' para o suporte confirmar novamente o dia '+day.split('-').reverse().join('/')+'.';
