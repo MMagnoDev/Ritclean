@@ -2,6 +2,7 @@ import { dateKey, type Workspace } from './model';
 import { createMonthlySnapshot, nextMonth, validMonth, type MonthlySnapshot, type MonthSummary } from './monthly-history';
 import { getMemoryStore, type MonthlyHistoryRecord } from './memory-store';
 import { getSupabaseAdmin } from './supabase';
+import { readWorkspace } from './workspace-store';
 
 type Config = { firstMonth: string; activatedAt: string };
 
@@ -119,13 +120,8 @@ export async function closeDueMonths(now = new Date()) {
       { id: 'activation', data: { firstMonth: currentMonth, activatedAt: now.toISOString() } },
       { onConflict: 'id', ignoreDuplicates: true },
     );
-    const { data: ws } = await sb
-      .from('workspaces')
-      .select('data, version')
-      .eq('id', 'main')
-      .maybeSingle<{ data: Workspace; version: number }>();
-    if (!ws) throw new Error('Projetos indisponíveis. Nenhum fechamento foi confirmado.');
-    w = ws.data;
+    const ws = await readWorkspace();
+    w = ws.workspace;
     sourceVersion = ws.version;
   }
 

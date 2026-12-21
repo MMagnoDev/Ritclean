@@ -2,6 +2,7 @@ import { repairDecemberProduction } from './december-production-repair.ts';
 import { isHolding, seedWorkspace, upgradeWorkspace, expireTrash, uid, type Workspace } from './model';
 import { getMemoryStore } from './memory-store';
 import { deleteBlob, getSupabaseAdmin } from './supabase';
+import { deserializeWorkspaceParts, diffWorkspaceParts, serializeWorkspaceParts } from './workspace-parts.ts';
 
 export async function archiveWorkspace(id: string, data: Workspace, version: number, reason: string) {
   const sb = getSupabaseAdmin();
@@ -36,7 +37,7 @@ function initialProductionWorkspace(): Workspace {
   };
 }
 
-type WorkspaceCache = { version: number; workspace: Workspace };
+type WorkspaceCache = { version: number; workspace: Workspace; parts: Map<string, string> | null };
 const CACHE_KEY = '__ritclean_workspace_cache__';
 
 function getWorkspaceCache(): WorkspaceCache | null {
@@ -46,7 +47,13 @@ function getWorkspaceCache(): WorkspaceCache | null {
 
 function setWorkspaceCache(entry: WorkspaceCache | null) {
   const g = globalThis as unknown as Record<string, WorkspaceCache | null | undefined>;
-  g[CACHE_KEY] = entry ? { version: entry.version, workspace: structuredClone(entry.workspace) } : null;
+  g[CACHE_KEY] = entry
+    ? {
+        version: entry.version,
+        workspace: structuredClone(entry.workspace),
+        parts: entry.parts ? new Map(entry.parts) : null,
+      }
+    : null;
 }
 
 export async function readWorkspaceVersion(): Promise<number | null> {
@@ -97,14 +104,14 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
   }
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: row, error } = await sb
+    const { data: versionRow, error: versionError } = await sb
       .from('workspaces')
-      .select('data, version')
+      .select('version')
       .eq('id', 'main')
-      .maybeSingle<{ data: Workspace; version: number }>();
-    if (error) throw new Error('Banco de dados indisponível.');
+      .maybeSingle<{ version: number }>();
+    if (versionError) throw new Error('Banco de dados indisponível.');
 
-    if (!row) {
+    if (!versionRow) {
       await sb.from('workspaces').upsert(
         { id: 'main', data: initialProductionWorkspace(), version: 1, updated_at: new Date().toISOString() },
         { onConflict: 'id', ignoreDuplicates: true },
@@ -112,45 +119,70 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
       continue;
     }
 
-    const previous = row.data;
+    let rowVersion = versionRow.version;
+    let previous: Workspace;
+    let fromParts = false;
+
+    const { data: partRows, error: partsError } = await sb
+      .from('workspace_parts')
+      .select('part_key, data');
+    if (partsError) throw new Error('Banco de dados indisponível.');
+
+    const assembled = deserializeWorkspaceParts(
+      (partRows ?? []) as Array<{ part_key: string; data: unknown }>,
+    );
+    if (assembled.workspace && assembled.version === rowVersion) {
+      previous = assembled.workspace;
+      fromParts = true;
+    } else {
+      const { data: row, error } = await sb
+        .from('workspaces')
+        .select('data, version')
+        .eq('id', 'main')
+        .maybeSingle<{ data: Workspace; version: number }>();
+      if (error) throw new Error('Banco de dados indisponível.');
+      if (!row) continue;
+      previous = row.data;
+      rowVersion = row.version;
+      fromParts = false;
+    }
+
     const upgraded = upgradeWorkspace(previous);
     const workspace = upgraded === previous ? repairDecemberProduction(previous) : upgraded;
 
     if (workspace === previous) {
       const expiry = expireTrash(workspace);
       if (!expiry.expiredIds.length) {
-        setWorkspaceCache({ version: row.version, workspace });
-        return { workspace, version: row.version };
+        setWorkspaceCache({
+          version: rowVersion,
+          workspace,
+          parts: fromParts ? serializeWorkspaceParts(workspace) : null,
+        });
+        return { workspace, version: rowVersion };
       }
-      const { data: updated, error: updateError } = await sb
-        .from('workspaces')
-        .update({ data: expiry.workspace, version: row.version + 1, updated_at: new Date().toISOString() })
-        .eq('id', 'main')
-        .eq('version', row.version)
-        .select('version')
-        .maybeSingle();
-      if (updateError) throw new Error('Banco de dados indisponível.');
-      if (updated) {
+      setWorkspaceCache({
+        version: rowVersion,
+        workspace: previous,
+        parts: fromParts ? serializeWorkspaceParts(previous) : null,
+      });
+      const saved = await writeWorkspace(expiry.workspace, rowVersion);
+      if (saved) {
         await cleanupTrashFiles(expiry.expiredIds);
-        setWorkspaceCache({ version: row.version + 1, workspace: expiry.workspace });
-        return { workspace: expiry.workspace, version: row.version + 1 };
+        return { workspace: expiry.workspace, version: rowVersion + 1 };
       }
       continue;
     }
 
     const archiveMeta = describeUpgrade(previous, upgraded);
-    await archiveWorkspace(`${archiveMeta.archiveKind}:${row.version}`, previous, row.version, archiveMeta.reason);
-    const { data: updated, error: updateError } = await sb
-      .from('workspaces')
-      .update({ data: workspace, version: row.version + 1, updated_at: new Date().toISOString() })
-      .eq('id', 'main')
-      .eq('version', row.version)
-      .select('version')
-      .maybeSingle();
-    if (updateError) throw new Error('Banco de dados indisponível.');
-    if (updated) {
-      setWorkspaceCache({ version: row.version + 1, workspace });
-      return { workspace, version: row.version + 1 };
+    await archiveWorkspace(`${archiveMeta.archiveKind}:${rowVersion}`, previous, rowVersion, archiveMeta.reason);
+    setWorkspaceCache({
+      version: rowVersion,
+      workspace: previous,
+      parts: fromParts ? serializeWorkspaceParts(previous) : null,
+    });
+    const saved = await writeWorkspace(workspace, rowVersion);
+    if (saved) {
+      return { workspace, version: rowVersion + 1 };
     }
   }
   throw new Error('O espaço está sendo atualizado. Tente novamente.');
@@ -165,28 +197,32 @@ export async function writeWorkspace(workspace: Workspace, expectedVersion: numb
     return true;
   }
 
+  const nextParts = serializeWorkspaceParts(workspace);
+  const cached = getWorkspaceCache();
+  const baseParts = cached && cached.version === expectedVersion && cached.parts ? cached.parts : null;
+  const diff = diffWorkspaceParts(baseParts, nextParts);
+
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { data, error } = await sb
-      .from('workspaces')
-      .update({ data: workspace, version: expectedVersion + 1, updated_at: new Date().toISOString() })
-      .eq('id', 'main')
-      .eq('version', expectedVersion)
-      .select('version')
-      .maybeSingle();
+    const { data, error } = await sb.rpc('save_workspace_parts', {
+      p_expected_version: expectedVersion,
+      p_parts: diff.parts,
+      p_delete_keys: diff.deleteKeys,
+      p_replace_all: diff.replaceAll,
+    });
     if (error) {
       if (attempt === 0 && (error.code === '57014' || error.code === '55P03')) {
         await new Promise((r) => setTimeout(r, 300));
         continue;
       }
       setWorkspaceCache(null);
-      console.error('[writeWorkspace] Supabase update error:', error);
+      console.error('[writeWorkspace] Supabase save_workspace_parts error:', error);
       throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
     }
-    if (!data) {
+    if (data === null || data === undefined) {
       setWorkspaceCache(null);
       return false;
     }
-    setWorkspaceCache({ version: expectedVersion + 1, workspace });
+    setWorkspaceCache({ version: expectedVersion + 1, workspace, parts: nextParts });
     return true;
   }
   setWorkspaceCache(null);
