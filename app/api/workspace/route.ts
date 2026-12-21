@@ -248,7 +248,7 @@ export async function POST(request: Request) {
       for (const a of workspace.activities) a.metricsStartAt = workspace.settings.metricsStartAt;
     }
 
-    if (!(await writeWorkspace(workspace, current.version))) {
+    if (!(await writeWorkspace(workspace, current.version, current.workspace))) {
       return Response.json(
         { error: 'Outra atualização aconteceu. Tente novamente.', ...toPayload(await read(), user) },
         { status: 409, headers },

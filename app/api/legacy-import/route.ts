@@ -28,7 +28,7 @@ export async function POST(r: Request) {
       if (b.mode === 'preview' || !plan.created.length) {
         return Response.json({ ...out, committed: false, version: current.version }, { headers });
       }
-      if (!(await writeWorkspace(plan.workspace, current.version))) {
+      if (!(await writeWorkspace(plan.workspace, current.version, current.workspace))) {
         return Response.json({ error: 'Outra atualização aconteceu. Confira novamente.' }, { status: 409, headers });
       }
       return Response.json({ ...out, committed: true, version: current.version + 1 }, { headers });

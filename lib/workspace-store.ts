@@ -165,7 +165,7 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
         workspace: previous,
         parts: fromParts ? serializeWorkspaceParts(previous) : null,
       });
-      const saved = await writeWorkspace(expiry.workspace, rowVersion);
+      const saved = await writeWorkspace(expiry.workspace, rowVersion, previous);
       if (saved) {
         await cleanupTrashFiles(expiry.expiredIds);
         return { workspace: expiry.workspace, version: rowVersion + 1 };
@@ -180,7 +180,7 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
       workspace: previous,
       parts: fromParts ? serializeWorkspaceParts(previous) : null,
     });
-    const saved = await writeWorkspace(workspace, rowVersion);
+    const saved = await writeWorkspace(workspace, rowVersion, previous);
     if (saved) {
       return { workspace, version: rowVersion + 1 };
     }
@@ -188,7 +188,11 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
   throw new Error('O espaço está sendo atualizado. Tente novamente.');
 }
 
-export async function writeWorkspace(workspace: Workspace, expectedVersion: number): Promise<boolean> {
+export async function writeWorkspace(
+  workspace: Workspace,
+  expectedVersion: number,
+  previousWorkspace?: Workspace,
+): Promise<boolean> {
   const sb = getSupabaseAdmin();
   if (!sb) {
     const store = getMemoryStore();
@@ -197,9 +201,19 @@ export async function writeWorkspace(workspace: Workspace, expectedVersion: numb
     return true;
   }
 
-  const nextParts = serializeWorkspaceParts(workspace);
   const cached = getWorkspaceCache();
-  const baseParts = cached && cached.version === expectedVersion && cached.parts ? cached.parts : null;
+  if (cached && cached.version > expectedVersion) {
+    return false;
+  }
+
+  const nextParts = serializeWorkspaceParts(workspace);
+  const needsBootstrap = cached && cached.version === expectedVersion && cached.parts === null;
+  const baseParts =
+    cached && cached.version === expectedVersion && cached.parts
+      ? cached.parts
+      : !needsBootstrap && previousWorkspace && previousWorkspace !== workspace
+        ? serializeWorkspaceParts(previousWorkspace)
+        : null;
   const diff = diffWorkspaceParts(baseParts, nextParts);
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -331,6 +345,6 @@ export async function syncCollaboratorsToWorkspace(current: {
     changed = true;
   }
   if (!changed) return current;
-  const saved = await writeWorkspace(next, current.version);
+  const saved = await writeWorkspace(next, current.version, current.workspace);
   return saved ? { workspace: next, version: current.version + 1 } : await readWorkspace();
 }

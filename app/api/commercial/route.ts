@@ -93,7 +93,7 @@ export async function POST(r: Request) {
           { status: 409, headers },
         );
       }
-      const okWorkspace = await writeWorkspace(prepared.workspace, workspace.version).catch(() => false);
+      const okWorkspace = await writeWorkspace(prepared.workspace, workspace.version, workspace.workspace).catch(() => false);
       if (!okWorkspace) {
         await writeBusiness('commercial', current.data, current.version + 1);
         return Response.json(

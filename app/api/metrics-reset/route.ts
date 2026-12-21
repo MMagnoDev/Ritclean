@@ -43,7 +43,7 @@ export async function POST(r: Request) {
     const reason = execution
       ? 'Reset de execução autorizado; Rafael, projetos, etapas, anexos e planejamentos preservados.'
       : 'Reset solicitado pelo proprietário; preservadas 3 prévias de Rafael / 6159 segundos.';
-    if (!(await writeWorkspace(w, c.version))) {
+    if (!(await writeWorkspace(w, c.version, c.workspace))) {
       return Response.json({ error: 'Dados mudaram; tente novamente.' }, { status: 409 });
     }
     await archiveWorkspace(archiveId, c.workspace, c.version, reason);

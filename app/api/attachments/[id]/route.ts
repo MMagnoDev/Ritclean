@@ -69,14 +69,15 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
 
     const operation = uid();
     const at = new Date().toISOString();
-    workspace.events.push({
+    const nextWorkspace = structuredClone(workspace);
+    nextWorkspace.events.push({
       id: operation,
-      activityId: file.activity_id ?? workspace.activities.find((a) => a.projectId === file.project_id)?.id ?? file.project_id,
+      activityId: file.activity_id ?? nextWorkspace.activities.find((a) => a.projectId === file.project_id)?.id ?? file.project_id,
       at,
       text: `Anexo ${file.name} excluído por ${user.name}.`,
       actorId: user.id,
     });
-    if (!(await writeWorkspace(workspace, version))) {
+    if (!(await writeWorkspace(nextWorkspace, version, workspace))) {
       return Response.json({ error: 'O projeto mudou. Atualize e tente novamente.' }, { status: 409 });
     }
 
