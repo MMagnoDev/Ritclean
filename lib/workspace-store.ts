@@ -165,23 +165,32 @@ export async function writeWorkspace(workspace: Workspace, expectedVersion: numb
     return true;
   }
 
-  const { data, error } = await sb
-    .from('workspaces')
-    .update({ data: workspace, version: expectedVersion + 1, updated_at: new Date().toISOString() })
-    .eq('id', 'main')
-    .eq('version', expectedVersion)
-    .select('version')
-    .maybeSingle();
-  if (error) {
-    console.error('[writeWorkspace] Supabase update error:', error);
-    throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data, error } = await sb
+      .from('workspaces')
+      .update({ data: workspace, version: expectedVersion + 1, updated_at: new Date().toISOString() })
+      .eq('id', 'main')
+      .eq('version', expectedVersion)
+      .select('version')
+      .maybeSingle();
+    if (error) {
+      if (attempt === 0 && (error.code === '57014' || error.code === '55P03')) {
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      setWorkspaceCache(null);
+      console.error('[writeWorkspace] Supabase update error:', error);
+      throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
+    }
+    if (!data) {
+      setWorkspaceCache(null);
+      return false;
+    }
+    setWorkspaceCache({ version: expectedVersion + 1, workspace });
+    return true;
   }
-  if (!data) {
-    setWorkspaceCache(null);
-    return false;
-  }
-  setWorkspaceCache({ version: expectedVersion + 1, workspace });
-  return true;
+  setWorkspaceCache(null);
+  throw new Error('Falha ao salvar no banco de dados. Tente novamente.');
 }
 
 function describeUpgrade(previous: Workspace, upgraded: Workspace) {
