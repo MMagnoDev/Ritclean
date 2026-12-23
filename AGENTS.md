@@ -13,6 +13,7 @@
    - **CEO (`ceo`):** acesso total ao sistema e ao **Painel Admin** exclusivo (`/api/users`).
    - **Supervisor (`supervisor`):** acesso total de edição, movimentação, remoção, clientes/comercial e financeiro, **sem** permissão para elevar privilégios ou acessar `/api/users` e o Painel Admin.
    - **Colaborador (`collaborator`):** acesso operacional conforme privilégios concedidos pelo CEO.
+5. **Escrita exclusiva via `workspace_parts`:** o estado vivo do workspace reside em `public.workspace_parts`, com proteção por trigger no Postgres (`trg_prevent_direct_workspaces_update`) bloqueando `UPDATE` direto em `public.workspaces` fora de `save_workspace_parts()`. Scripts, migrações e rotas nunca devem ler/sobrescrever o legado `workspaces.data` nem alterar `workspaces.version` diretamente; use sempre `workspace_parts` + `save_workspace_parts()` (ou `readWorkspace`/`writeWorkspace`).
 
 ## Verificação antes de publicar
 Antes de fazer `git commit` e `git push` para `origin main`:

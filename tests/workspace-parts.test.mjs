@@ -5,6 +5,7 @@ import {
   diffWorkspaceParts,
   serializeWorkspaceParts,
 } from '../lib/workspace-parts.ts';
+import { assertSafeWorkspaceWrite, hourlyArchiveId } from '../lib/workspace-safety.ts';
 
 function sampleWorkspace() {
   return {
@@ -142,4 +143,70 @@ test('produces minimal diff on single edit, append, and shrink/delete', () => {
   assert.equal(shrinkDiff.replaceAll, false);
   assert.deepStrictEqual(Object.keys(shrinkDiff.parts), []);
   assert.deepStrictEqual(shrinkDiff.deleteKeys, ['projects:1']);
+});
+
+test('hourlyArchiveId formats UTC hour bucket deterministically', () => {
+  assert.equal(hourlyArchiveId(new Date('2026-12-23T23:45:12.345Z')), 'hourly:2026-12-23T23');
+  assert.equal(hourlyArchiveId(new Date('2026-01-05T04:00:00.000Z')), 'hourly:2026-01-05T04');
+});
+
+test('assertSafeWorkspaceWrite allows normal edits and blocks mass wipes', () => {
+  const prev = {
+    projects: Array.from({ length: 100 }, (_, i) => ({ id: `p-${i}` })),
+    activities: Array.from({ length: 100 }, (_, i) => ({ id: `a-${i}` })),
+  };
+
+  // Normal small drop is allowed (within thresholds)
+  assert.doesNotThrow(() =>
+    assertSafeWorkspaceWrite(prev, {
+      projects: prev.projects.slice(0, 80),
+      activities: prev.activities.slice(0, 75),
+    }),
+  );
+
+  // Project drop >20% is blocked
+  assert.throws(
+    () =>
+      assertSafeWorkspaceWrite(prev, {
+        projects: prev.projects.slice(0, 79),
+        activities: prev.activities,
+      }),
+    /projetos/i,
+  );
+
+  // Active activity drop >25% (even if total count stays same via soft-deletes) is blocked
+  assert.throws(
+    () =>
+      assertSafeWorkspaceWrite(prev, {
+        projects: prev.projects,
+        activities: prev.activities.map((a, i) => (i < 26 ? { ...a, deleted: { id: `d-${i}` } } : a)),
+      }),
+    /atividades ativas/i,
+  );
+
+  // Total activity drop >25% is blocked
+  const prevWithDeleted = {
+    projects: prev.projects,
+    activities: [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `act-${i}` })),
+      ...Array.from({ length: 90 }, (_, i) => ({ id: `del-${i}`, deleted: { id: `d-${i}` } })),
+    ],
+  };
+  assert.throws(
+    () =>
+      assertSafeWorkspaceWrite(prevWithDeleted, {
+        projects: prevWithDeleted.projects,
+        activities: prevWithDeleted.activities.slice(0, 74),
+      }),
+    /total de atividades/i,
+  );
+
+  // Below guard minimums or missing previous snapshot is allowed
+  assert.doesNotThrow(() => assertSafeWorkspaceWrite(null, { projects: [], activities: [] }));
+  assert.doesNotThrow(() =>
+    assertSafeWorkspaceWrite(
+      { projects: [{ id: 'p-1' }], activities: [{ id: 'a-1' }] },
+      { projects: [], activities: [] },
+    ),
+  );
 });

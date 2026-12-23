@@ -3,6 +3,32 @@ import { isHolding, seedWorkspace, upgradeWorkspace, expireTrash, uid, type Work
 import { getMemoryStore } from './memory-store';
 import { deleteBlob, getSupabaseAdmin } from './supabase';
 import { deserializeWorkspaceParts, diffWorkspaceParts, serializeWorkspaceParts } from './workspace-parts.ts';
+import { assertSafeWorkspaceWrite, hourlyArchiveId } from './workspace-safety.ts';
+
+const HOURLY_ARCHIVE_KEY = '__ritclean_last_hourly_archive__';
+const HOURLY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function maybeHourlyArchive(workspace: Workspace, version: number) {
+  try {
+    const sb = getSupabaseAdmin();
+    if (!sb) return;
+    const id = hourlyArchiveId();
+    const g = globalThis as unknown as Record<string, string | undefined>;
+    if (g[HOURLY_ARCHIVE_KEY] === id) return;
+    g[HOURLY_ARCHIVE_KEY] = id;
+    await archiveWorkspace(id, workspace, version, 'Backup automático horário');
+    const cutoff = new Date(Date.now() - HOURLY_RETENTION_MS).toISOString();
+    await sb
+      .from('workspace_archives')
+      .delete()
+      .like('id', 'hourly:%')
+      .lt('created_at', cutoff);
+  } catch (err) {
+    const g = globalThis as unknown as Record<string, string | undefined>;
+    g[HOURLY_ARCHIVE_KEY] = undefined;
+    console.error('[maybeHourlyArchive] Falha no backup automático horário:', err);
+  }
+}
 
 export async function archiveWorkspace(id: string, data: Workspace, version: number, reason: string) {
   const sb = getSupabaseAdmin();
@@ -128,12 +154,16 @@ export async function readWorkspace(): Promise<{ workspace: Workspace; version: 
       .select('part_key, data');
     if (partsError) throw new Error('Banco de dados indisponível.');
 
-    const assembled = deserializeWorkspaceParts(
-      (partRows ?? []) as Array<{ part_key: string; data: unknown }>,
-    );
+    const rows = (partRows ?? []) as Array<{ part_key: string; data: unknown }>;
+    const assembled = deserializeWorkspaceParts(rows);
     if (assembled.workspace && assembled.version === rowVersion) {
       previous = assembled.workspace;
       fromParts = true;
+    } else if (rows.length > 0) {
+      console.error(
+        `[readWorkspace] Version mismatch between workspaces (${rowVersion}) and workspace_parts (${assembled.version}). Refusing stale fallback.`,
+      );
+      throw new Error('Inconsistência de versão entre workspaces e workspace_parts. Operação bloqueada para proteger os dados.');
     } else {
       const { data: row, error } = await sb
         .from('workspaces')
@@ -206,6 +236,16 @@ export async function writeWorkspace(
     return false;
   }
 
+  const baseWorkspace =
+    cached && cached.version === expectedVersion
+      ? cached.workspace
+      : previousWorkspace && previousWorkspace !== workspace
+        ? previousWorkspace
+        : null;
+  if (baseWorkspace) {
+    assertSafeWorkspaceWrite(baseWorkspace, workspace);
+  }
+
   const nextParts = serializeWorkspaceParts(workspace);
   const needsBootstrap = cached && cached.version === expectedVersion && cached.parts === null;
   const baseParts =
@@ -236,7 +276,9 @@ export async function writeWorkspace(
       setWorkspaceCache(null);
       return false;
     }
-    setWorkspaceCache({ version: expectedVersion + 1, workspace, parts: nextParts });
+    const savedVersion = typeof data === 'number' ? data : expectedVersion + 1;
+    setWorkspaceCache({ version: savedVersion, workspace, parts: nextParts });
+    void maybeHourlyArchive(workspace, savedVersion);
     return true;
   }
   setWorkspaceCache(null);
