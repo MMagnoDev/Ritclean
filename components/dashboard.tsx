@@ -13,7 +13,8 @@ import { safeHref } from '../lib/utils';
 import { Avatar, Badge, displayDate, Empty, Modal, PageBadge, shortDate, type DashboardData, type Mutate, type View } from './dashboard-shared';
 import { ApprovalPanel, Metrics } from './metrics-view';
 import { TaskDetail } from './task-detail';
-import {SALES_TEAM,upcomingBirthdays,type BirthdayReminder,type Commercial} from '../lib/commercial';
+import {SALES_TEAM,pendingPaymentAlerts,upcomingBirthdays,type BirthdayReminder,type Commercial,type PendingPaymentAlert} from '../lib/commercial';
+import {money} from './business-common';
 import {CommercialPanel} from './commercial';
 import {NewClients} from './new-clients';
 import {PaymentAgenda} from './payment-agenda';
@@ -90,6 +91,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  const canMove=hasPermission(currentUser,'can_move')||hasPermission(currentUser,'can_edit');
  const showBirthdayPopup=leader||canClients||canMove;
  const [birthdayAlerts,setBirthdayAlerts]=useState<BirthdayReminder[]>([]);
+ const [paymentAlerts,setPaymentAlerts]=useState<PendingPaymentAlert[]>([]);
  const [birthdayModal,setBirthdayModal]=useState(false);
  useEffect(()=>{
   if(!showBirthdayPopup)return;
@@ -97,6 +99,8 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
   const today=dateKey(),storageKey='ritclean:birthday-popup:'+today;
   fetch('/api/commercial').then(r=>r.ok?r.json():null).then((body:{data?:Commercial}|null)=>{
    if(!active||!body?.data?.sales)return;
+   const pending=pendingPaymentAlerts(body.data.sales,today).filter(p=>p.overdue||(p.daysUntil!==null&&p.daysUntil<=3));
+   setPaymentAlerts(pending);
    const items=upcomingBirthdays(body.data.sales,today,7);
    if(!items.length)return;
    const signature=items.map(b=>b.saleId).join(',');
@@ -217,6 +221,7 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
     <div className="page-heading"><div><div className="eyebrow">{view==='overview'?'PAINEL DE CONTROLE':view==='metrics'?'PRODUÇÃO & QUALIDADE':view==='settings'?'DO BRIEFING À ENTREGA':view==='admin'?'ADMINISTRAÇÃO DO CEO':'GESTÃO CRIATIVA'}</div><h1>{title}</h1><p>{subtitle}</p></div>{!['journey-report','alerts','new-clients','commercial','transition','payments','settings','trash','admin','security'].includes(view)&&(view==='team'?leader:leader||canClients)&&<button className="btn primary" onClick={()=>{view==='team'?setPersonModal('new'):setCreate(true);}}><Plus size={18}/>{view==='team'?'Novo colaborador':'Nova atividade'}</button>}</div>
     {error&&!w?<div className="load-error"><AlertCircle/><h3>{error}</h3><button className="btn" onClick={()=>void load(true)}>Tentar novamente</button></div>:!w?<div className="skeleton-wrap"><div className="skeleton tabs-skeleton"/><div className="stats-grid">{[0,1,2,3].map(n=><div className="skeleton metric-skeleton" key={n}/>)}</div><div className="skeleton board-skeleton"/></div>:<>
     {error&&<div className="sync-warning"><AlertCircle size={15}/>Não foi possível atualizar o painel. Os dados abaixo podem estar desatualizados.<button onClick={()=>void load(true)}>Tentar novamente</button></div>}
+    {showBirthdayPopup&&paymentAlerts.length>0&&view!=='commercial'&&<div className="sync-warning" role="alert"><AlertCircle size={15}/><span><strong>Pagamentos pendentes ({paymentAlerts.length}):</strong> {paymentAlerts.map(p=>`${p.client} (${money(p.remainingCents)}${p.dueDate?', previsto para '+p.dueDate.slice(8,10)+'/'+p.dueDate.slice(5,7):''}${p.overdue?' · Atrasado':''})`).join(' · ')}</span><button type="button" onClick={()=>go('commercial')}>Abrir Comercial</button></div>}
     {view==='overview'&&<DesignerSpotlight data={data?.spotlight}/>}
     {['overview','week'].includes(view)&&<ProductionAttentionBanner data={w.productionAttention} onPerson={setPerson}/>}
     {showTabs&&<div className="people-tabs"><button className={person==='all'?'selected':''} onClick={()=>setPerson('all')}><Users size={17}/>Todo o time<span className="tab-count">{w.people.filter(p=>!isHolding(p)).length}</span></button>{w.people.map(p=><button key={p.id} className={person===p.id?'selected':''} onClick={()=>setPerson(p.id)}><Avatar person={p} small/>{p.name.split(' ')[0]}<span className="tab-count">{w.activities.filter(a=>a.ownerId===p.id&&!isClosed(a)).length}</span></button>)}<button className="add-person-tab" title="Adicionar colaborador" onClick={async()=>{if(leader||await unlock())setPersonModal('new');}}><Plus size={17}/></button></div>}

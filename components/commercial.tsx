@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {CommercialPlanning} from './commercial-planning';
 import {FileSpreadsheet,Plus} from 'lucide-react';
 import {dateKey,PACKAGES} from '../lib/model';
-import {SALES_TEAM,saleAmounts,saleDocumentKinds,saleDocumentLabel,saleRequiresDocuments,type Commercial,type Sale} from '../lib/commercial';
+import {SALES_TEAM,saleAmounts,saleDocumentKinds,saleDocumentLabel,saleHasDeposit,salePendingAmountCents,saleRequiresDocuments,type Commercial,type Sale} from '../lib/commercial';
 import {useLeadership} from './leadership';
 import {useBusiness,money,BusinessMessage} from './business-common';
 import {safeHref} from '../lib/utils';
@@ -33,8 +33,12 @@ export function CommercialPanel({openRegistration=false}:{openRegistration?:bool
  </div>;
 }
 export function DepositBadge({sale}:{sale:Sale}){
- if(!sale.depositCents)return null;
- return <span className="sale-deposit-badge">Entrada de {money(sale.depositCents)} · {sale.balancePaidAt?'Saldo quitado':'A receber '+money(sale.grossCents-sale.depositCents)}</span>;
+ if(!saleHasDeposit(sale))return null;
+ const pending=salePendingAmountCents(sale);
+ if(sale.balancePaidAt||pending<=0)return <span className="sale-deposit-badge">Entrada quitada · saldo recebido</span>;
+ const dueLabel=sale.remainingDueDate?sale.remainingDueDate.slice(8,10)+'/'+sale.remainingDueDate.slice(5,7):'';
+ const overdue=Boolean(sale.remainingDueDate&&sale.remainingDueDate<dateKey());
+ return <span className="sale-deposit-badge">Pagamento pendente de {money(pending)}{dueLabel?', previsto para '+dueLabel:''}{overdue?' · Atrasado':''}</span>;
 }
 export function DocumentLinks({sale:s}:{sale:Sale}){
  const required=saleRequiresDocuments(s);
@@ -44,7 +48,7 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
  const {leader}=useLeadership();
  const [responsible,setResponsible]=useState(s?.sellerId??'raquel'),[method,setMethod]=useState(s?.method??'cash'),[installments,setInstallments]=useState(s?.installments??1),[gross,setGross]=useState(s?String(s.grossCents/100):''),[error,setError]=useState('');
  const [special,setSpecial]=useState(s?s.hasSpecial?'yes':'no':''),[specialDeadline,setSpecialDeadline]=useState(s?s.hasSpecialDeadline?'yes':'no':'');
- const [pix,setPix]=useState(s?.pixCents?String(s.pixCents/100):''),[hasDeposit,setHasDeposit]=useState(!!s?.depositCents);
+ const [pix,setPix]=useState(s?.pixCents?String(s.pixCents/100):''),[hasDeposit,setHasDeposit]=useState(saleHasDeposit(s??undefined));
  const grossCents=Math.round(Number(gross)*100),pixCents=Math.round(Number(pix)*100);
  const [selectedDocuments,setSelectedDocuments]=useState({contract:false,receipt:false,creditReceipt:false});
  const [docLinks,setDocLinks]=useState({contract:s?.documents?.contract?.url??'',receipt:s?.documents?.receipt?.url??'',creditReceipt:s?.documents?.creditReceipt?.url??''});
@@ -84,7 +88,7 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
  <label>Nome do cliente<input name="client" required maxLength={90} defaultValue={s?.client}/></label><label>Telefone com DDD<input name="phone" type="tel" required maxLength={35} defaultValue={s?.phone}/></label>
  <label>Data de nascimento (opcional)<input type="date" name="birthDate" max={dateKey()} defaultValue={s?.birthDate??''}/></label><label>Cliente<select name="clientType" defaultValue={s?.clientType??'new'}><option value="new">Cliente novo</option><option value="legacy">Cliente antigo · nova venda</option></select></label>
  <label>Pacote contratado<select name="packageName" required defaultValue={s?.packageName??''}><option value="">Selecione</option>{PACKAGES.map(p=><option key={p}>{p}</option>)}</select></label>
- <label>Valor do pacote (R$)<input type="number" min="0.01" step="0.01" name="packageValue" required defaultValue={s?s.packageCents/100:undefined}/></label><label>Valor vendido (R$)<input type="number" min="0.01" step="0.01" name="gross" required value={gross} onChange={e=>setGross(e.target.value)}/></label>
+ <label>Valor do pacote (R$)<input type="number" min="0.01" step="0.01" name="packageValue" required defaultValue={s?s.packageCents/100:undefined}/></label><label>Valor Efetuado (R$)<input type="number" min="0.01" step="0.01" name="gross" required value={gross} onChange={e=>setGross(e.target.value)}/></label>
  <fieldset className="business-wide sale-payment"><legend>Forma de pagamento</legend>
  <div className="sale-method-options">
   {([{value:'cash',label:'Pix / à vista'},{value:'credit',label:'Cartão de crédito'},{value:'mixed',label:'Usar duas formas de pagamento',detail:'Pix + cartão de crédito'}] as const).map(option=>
@@ -96,17 +100,17 @@ export function SaleForm({sale:s,day,busy,documentsOnly=false,close,save}:{sale:
  </div>
  {mixed&&<div className="form-grid"><label>Parte no Pix (R$)<input type="number" name="pix" step="0.01" min="0.01" max={grossCents>1?(grossCents-1)/100:undefined} required value={pix} onChange={e=>setPix(e.target.value)}/></label><label>Parte no crédito (calculada)<output aria-live="polite">{money(Math.max(0,grossCents-pixCents))}</output></label></div>}
  {method!=='cash'?<><p><b>5% sobre o valor no crédito + 1% por parcela.</b><br/>1x = 6% · 2x = 7% · 3x = 8%. Sem taxa fixa em reais.</p><label>Parcelamento<select value={installments} disabled={busy} onChange={e=>setInstallments(Number(e.target.value))}>{Array.from({length:24},(_,i)=><option key={i} value={i+1}>{i+1}x · taxa total {6+i}%</option>)}</select><small>Selecione a quantidade de parcelas escolhida pelo cliente. A taxa é calculada automaticamente.</small></label></>:<p>Pix / à vista: sem taxa de cartão.</p>}
- <div className="sale-fee-summary"><span>Venda <b>{money(Math.round(Number(gross||0)*100))}</b></span><span>Taxas {method!=='cash'?'('+amounts.feeSnapshot.percent+'%)':''} <b>{money(amounts.feeCents)}</b></span><span>Líquido <b>{money(amounts.netCents)}</b></span></div></fieldset>
+ <div className="sale-fee-summary"><span>Valor efetuado <b>{money(Math.round(Number(gross||0)*100))}</b></span><span>Taxas {method!=='cash'?'('+amounts.feeSnapshot.percent+'%)':''} <b>{money(amounts.feeCents)}</b></span><span>Líquido <b>{money(amounts.netCents)}</b></span></div></fieldset>
  {documentFields}
  <label className="business-check"><input type="checkbox" checked={hasDeposit} onChange={e=>setHasDeposit(e.target.checked)}/>Cliente pagou uma entrada</label>
- {hasDeposit&&<label>Entrada recebida (R$)<input type="number" min="0.01" max={grossCents>1?(grossCents-1)/100:undefined} step="0.01" name="deposit" required defaultValue={s?.depositCents?s.depositCents/100:undefined}/></label>}
+ {hasDeposit&&<><label>Valor faltante (R$)<input type="number" min="0.01" step="0.01" name="remaining" required defaultValue={s?.remainingCents?s.remainingCents/100:s?.depositCents&&s.grossCents>s.depositCents?(s.grossCents-s.depositCents)/100:undefined}/></label><label>Data prevista do pagamento<input type="date" name="remainingDueDate" required defaultValue={s?.remainingDueDate??''}/></label></>}
  <label>Canal da venda<select name="channel" required defaultValue={s?.channel??''}><option value="">Selecione</option><option value="meeting">Reunião</option><option value="whatsapp">WhatsApp</option></select></label><label>Vendedor responsável<select value={responsible} disabled={!!s||busy} onChange={e=>setResponsible(e.target.value)}>{SALES_TEAM.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
  <label>Vendedor auxiliar<select name="assistantId" defaultValue={s?.assistantId??''}><option value="">Sem auxílio</option>{SALES_TEAM.filter(p=>p.id!==responsible).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Condições especiais, promessas ou brindes?<select name="hasSpecial" required value={special} onChange={e=>setSpecial(e.target.value)}><option value="">Selecione</option><option value="no">Não houve</option><option value="yes">Sim · descrever</option></select></label>
  {special==='yes'&&<label className="business-wide">Todas as condições acordadas<textarea name="special" required maxLength={10000} defaultValue={s?.special}/></label>}
  <label>Prazo especial acordado?<select name="hasSpecialDeadline" required value={specialDeadline} onChange={e=>setSpecialDeadline(e.target.value)}><option value="">Selecione</option><option value="no">Não</option><option value="yes">Sim</option></select></label><label>Prazos combinados {specialDeadline==='yes'?'· obrigatório':'· suporte pode completar'}<input name="deadlines" required={specialDeadline==='yes'} maxLength={3000} defaultValue={s?.deadlines}/></label>
  <label className="business-wide">Entregas contratadas · suporte pode completar antes de encaminhar<textarea name="deliverables" maxLength={10000} defaultValue={s?.deliverables}/></label>
  </>}
- {documentsOnly&&s?.depositCents?<div className="business-wide"><DepositBadge sale={s}/>{!s.balancePaidAt&&<label className="business-check"><input type="checkbox" name="balancePaid"/>Confirmo o recebimento integral do saldo</label>}</div>:null}
+ {documentsOnly&&s&&saleHasDeposit(s)?<div className="business-wide"><DepositBadge sale={s}/>{!s.balancePaidAt&&salePendingAmountCents(s)>0&&<label className="business-check"><input type="checkbox" name="balancePaid"/>Confirmo o recebimento integral do saldo ({money(salePendingAmountCents(s))})</label>}</div>:null}
  {documentsOnly&&documentFields}
  {error&&<p className="business-error business-wide" role="alert">{error}</p>}
  <div className="business-wide business-actions"><button type="button" className="btn" disabled={busy} onClick={close}>Cancelar</button><button className="btn primary" disabled={busy}>{busy?'Salvando documentos…':documentsOnly?'Confirmar documentos':'Confirmar e registrar venda'}</button></div>

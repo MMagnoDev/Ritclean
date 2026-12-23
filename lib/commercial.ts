@@ -6,7 +6,7 @@ export type SaleDocument={key:string;name:string;size:number;mime:string;at:stri
 export type SaleDocuments={contract?:SaleDocument;receipt?:SaleDocument;creditReceipt?:SaleDocument};
 export type SaleDocumentsExemption={policy:'existing-sales-2026-11-25';at:string;reason:string};
 export type MonthlyAdjustment={amountCents:number;registeredGrossCents:number;targetGrossCents:number;at:string;reason:string;basis?:'gross'|'net';registeredNetCents?:number;targetNetCents?:number;netConversion?:{version:1;at:string;previousAmountCents:number;baselineSaleIds:string[];baselineGrossCents:number;baselineNetCents:number;baselineFeeCents:number;reason:string}};
-export type Sale={birthDate?:string;journeyUrl?:string;driveFolderId?:string;driveFolderUrl?:string;id:string;day:string;client:string;phone:string;agency:'Clean'|'Minimum';clientType:'new'|'legacy';packageName:string;packageCents:number;grossCents:number;method:'cash'|'credit'|'mixed';pixCents?:number;depositCents?:number;balancePaidAt?:string;installments:number;channel:'meeting'|'whatsapp';sellerId:string;assistantId:string;hasSpecial:boolean;special:string;hasSpecialDeadline:boolean;deadlines:string;deliverables:string;feeCents:number|null;netCents:number|null;feeSnapshot:Fee|null;createdAt:string;updatedAt:string;projectId?:string;documents?:SaleDocuments;previousDocuments?:{kind:keyof SaleDocuments;file:SaleDocument}[];documentsConfirmedAt?:string;documentsExemption?:SaleDocumentsExemption;handoff?:{at:string;by:string}};
+export type Sale={birthDate?:string;journeyUrl?:string;driveFolderId?:string;driveFolderUrl?:string;id:string;day:string;client:string;phone:string;agency:'Clean'|'Minimum';clientType:'new'|'legacy';packageName:string;packageCents:number;grossCents:number;method:'cash'|'credit'|'mixed';pixCents?:number;depositCents?:number;remainingCents?:number;remainingDueDate?:string;balancePaidAt?:string;balancePaidDay?:string;balancePaidFeeCents?:number;balancePaidNetCents?:number;installments:number;channel:'meeting'|'whatsapp';sellerId:string;assistantId:string;hasSpecial:boolean;special:string;hasSpecialDeadline:boolean;deadlines:string;deliverables:string;feeCents:number|null;netCents:number|null;feeSnapshot:Fee|null;createdAt:string;updatedAt:string;projectId?:string;documents?:SaleDocuments;previousDocuments?:{kind:keyof SaleDocuments;file:SaleDocument}[];documentsConfirmedAt?:string;documentsExemption?:SaleDocumentsExemption;handoff?:{at:string;by:string}};
 export type Close={day:string;sellerId:string;count:number;at:string;by:string};
 export type Commercial={feePolicyVersion?:number;feeReset?:{at:string;previousFees:Fee[];previousAmounts:{id:string;feeCents:number|null;netCents:number|null;feeSnapshot:Fee|null}[]};commercialReconciliation?:{version:1;at:string;exemptedSaleIds:string[]};monthlyAdjustments?:Record<string,MonthlyAdjustment>;lastHandoffId?:string;goals?:Record<string,{monthlyCents:number;by:string;at:string}>;sales:Sale[];fees:Fee[];closed:Close[];reopens:{day:string;sellerId:string;by:string;reason:string;at:string}[]};
 export const creditFees=():Fee[]=>Array.from({length:24},(_,i)=>({installments:i+1,percent:CREDIT_BASE_PERCENT+i+1,fixedCents:0}));
@@ -70,15 +70,30 @@ export function saleDraft(c:Record<string,unknown>,_fees:Fee[],previous?:Sale,at
  const method=choice(c.method,['cash','credit','mixed'],'a forma de pagamento'),installments=method==='cash'?1:Number(c.installments);if(!Number.isInteger(installments)||installments<1||installments>24)throw new Error('Informe de 1 a 24 parcelas.');
  const phone=required(c.phone,'o telefone',35);if(phone.replace(/\D/g,'').length<8)throw new Error('Informe um telefone válido com DDD.');
  const hasSpecial=yes(c.hasSpecial,'se houve condição especial'),hasSpecialDeadline=yes(c.hasSpecialDeadline,'se houve prazo especial');
- const grossCents=cents(c.gross,'o valor vendido'),packageCents=cents(c.packageValue,'o valor do pacote');
+ const grossCents=cents(c.gross,'o valor efetuado'),packageCents=cents(c.packageValue,'o valor do pacote');
  const pixCents=method==='mixed'?cents(c.pix,'a parte no Pix'):undefined;
  if(pixCents!==undefined&&pixCents>=grossCents)throw new Error('A parte no Pix deve deixar um valor positivo no crédito.');
- const depositCents=c.hasDeposit===undefined?previous?.depositCents:c.hasDeposit==='yes'?cents(c.deposit,'a entrada recebida'):undefined;
- if(depositCents!==undefined&&depositCents>=grossCents)throw new Error('A entrada deve ser menor que o valor vendido.');
+ let depositCents=previous?.depositCents,remainingCents=previous?.remainingCents,remainingDueDate=previous?.remainingDueDate;
+ if(c.hasDeposit==='yes'){
+  const hasRemainingInput=c.remaining!==undefined&&String(c.remaining).trim()!=='';
+  if(hasRemainingInput||c.deposit===undefined){
+   remainingCents=cents(c.remaining,'o valor faltante');
+   if(typeof c.remainingDueDate!=='string'||!c.remainingDueDate.trim())throw new Error('Informe a data prevista do pagamento.');
+   remainingDueDate=validDate(c.remainingDueDate);
+   depositCents=grossCents;
+  }else{
+   depositCents=cents(c.deposit,'a entrada recebida');
+   if(depositCents>=grossCents)throw new Error('A entrada deve ser menor que o valor vendido.');
+   remainingCents=undefined;remainingDueDate=undefined;
+  }
+ }else if(c.hasDeposit==='no'){
+  depositCents=undefined;remainingCents=undefined;remainingDueDate=undefined;
+ }
  const rawBirth=typeof c.birthDate==='string'?c.birthDate.trim():'';
  const birthDate=rawBirth?validDate(rawBirth):undefined;
  if(birthDate&&birthDate>dateKey(new Date(at)))throw new Error('Não cadastre data de nascimento futura.');
- return {...previous,birthDate,pixCents,depositCents,balancePaidAt:depositCents===previous?.depositCents&&grossCents===previous?.grossCents?previous.balancePaidAt:undefined,id:previous?.id??uid(),createdAt:previous?.createdAt??at,updatedAt:at,day,client:required(c.client,'o nome do cliente',160),phone,agency:choice(c.agency,['Clean','Minimum'],'a agência'),clientType:choice(c.clientType,['new','legacy'],'cliente antigo ou novo'),packageName:choice(c.packageName,PACKAGES,'o pacote vendido'),packageCents,grossCents,method,installments,channel:choice(c.channel,['meeting','whatsapp'],'reunião ou WhatsApp'),sellerId,assistantId,hasSpecial,special:hasSpecial?required(c.special,'todas as condições, promessas e brindes',10000):'Nenhuma condição especial declarada.',hasSpecialDeadline,deadlines:hasSpecialDeadline?required(c.deadlines,'o prazo especial combinado',3000):String(c.deadlines??'').trim().slice(0,3000),deliverables:String(c.deliverables??'').trim().slice(0,10000),...saleAmounts(grossCents,method,installments,pixCents)};
+ const samePayment=depositCents===previous?.depositCents&&remainingCents===previous?.remainingCents&&grossCents===previous?.grossCents;
+ return {...previous,birthDate,pixCents,depositCents,remainingCents,remainingDueDate,balancePaidAt:samePayment?previous?.balancePaidAt:undefined,balancePaidDay:samePayment?previous?.balancePaidDay:undefined,balancePaidFeeCents:samePayment?previous?.balancePaidFeeCents:undefined,balancePaidNetCents:samePayment?previous?.balancePaidNetCents:undefined,id:previous?.id??uid(),createdAt:previous?.createdAt??at,updatedAt:at,day,client:required(c.client,'o nome do cliente',160),phone,agency:choice(c.agency,['Clean','Minimum'],'a agência'),clientType:choice(c.clientType,['new','legacy'],'cliente antigo ou novo'),packageName:choice(c.packageName,PACKAGES,'o pacote vendido'),packageCents,grossCents,method,installments,channel:choice(c.channel,['meeting','whatsapp'],'reunião ou WhatsApp'),sellerId,assistantId,hasSpecial,special:hasSpecial?required(c.special,'todas as condições, promessas e brindes',10000):'Nenhuma condição especial declarada.',hasSpecialDeadline,deadlines:hasSpecialDeadline?required(c.deadlines,'o prazo especial combinado',3000):String(c.deadlines??'').trim().slice(0,3000),deliverables:String(c.deliverables??'').trim().slice(0,10000),...saleAmounts(grossCents,method,installments,pixCents)};
 }
 // A recorded sale is already closed; old day attestations are audit only.
 export const isSaleClosed=(_w:Commercial,_s:Sale)=>true;
@@ -97,6 +112,17 @@ export function commercialCommand(previous:Commercial,c:Record<string,unknown>,l
   if(birthDate&&birthDate>dateKey(new Date(at)))throw new Error('Não cadastre data de nascimento futura.');
   s.birthDate=birthDate;s.updatedAt=at;return w;
  }
+ if(c.type==='paySaleBalance'){
+  const s=w.sales.find(x=>x.id===c.id);if(!s)throw new Error('Venda não encontrada.');
+  if(!saleHasDeposit(s)||s.balancePaidAt)throw new Error('Esta venda não possui saldo pendente.');
+  s.balancePaidAt=at;
+  s.balancePaidDay=dateKey(new Date(at));
+  if(s.remainingCents&&s.remainingCents>0){
+   s.balancePaidFeeCents=0;
+   s.balancePaidNetCents=s.remainingCents;
+  }
+  s.updatedAt=at;return w;
+ }
  if(c.type==='closeDay'||c.type==='reopenDay')throw new Error('Toda venda registrada já conta nos resultados. O fechamento diário foi dispensado.');
  if(!leaderName)throw new Error('Acesso de liderança necessário.');
  if(c.type==='deleteSale'){
@@ -111,11 +137,42 @@ export function commercialCommand(previous:Commercial,c:Record<string,unknown>,l
  if(c.type==='setFee')throw new Error('Taxas padronizadas: 5% no crédito + 1% por parcela. Não há desconto fixo em reais. Atualize a página.');
  throw new Error('Ação comercial inválida.');
 }
+export const saleHasDeposit=(s?:Sale)=>Boolean(s&&(s.remainingCents||s.depositCents));
+export function salePendingAmountCents(s:Sale):number{
+ if(s.balancePaidAt)return 0;
+ if(s.remainingCents&&s.remainingCents>0)return s.remainingCents;
+ if(s.depositCents&&s.depositCents>0&&s.grossCents>s.depositCents)return s.grossCents-s.depositCents;
+ return 0;
+}
+export type PendingPaymentAlert={saleId:string;client:string;phone:string;agency:Sale['agency'];sellerId:string;paidCents:number;remainingCents:number;dueDate?:string;daysUntil:number|null;overdue:boolean};
+export function pendingPaymentAlerts(sales:Sale[],today=dateKey()):PendingPaymentAlert[]{
+ const todayMs=Date.parse(today+'T12:00:00Z');
+ return sales.flatMap(s=>{
+  const remainingCents=salePendingAmountCents(s);
+  if(remainingCents<=0)return [];
+  const daysUntil=s.remainingDueDate?Math.round((Date.parse(s.remainingDueDate+'T12:00:00Z')-todayMs)/86400000):null;
+  const overdue=Boolean(s.remainingDueDate&&s.remainingDueDate<today);
+  return [{saleId:s.id,client:s.client,phone:s.phone,agency:s.agency,sellerId:s.sellerId,paidCents:s.remainingCents?s.grossCents:(s.depositCents??0),remainingCents,dueDate:s.remainingDueDate,daysUntil,overdue}];
+ }).sort((a,b)=>{
+  if(a.dueDate&&!b.dueDate)return -1;
+  if(!a.dueDate&&b.dueDate)return 1;
+  if(a.dueDate&&b.dueDate){const cmp=a.dueDate.localeCompare(b.dueDate);if(cmp!==0)return cmp;}
+  return a.client.localeCompare(b.client);
+ });
+}
 export function commercialTotals(w:Commercial,day:string){
  const sales=w.sales,start=weekStart(day),end=shiftDate(start,6);
- const sum=(list:Sale[])=>{const netCents=list.reduce((n,s)=>n+saleNetCents(s),0);return {count:list.length,grossCents:list.reduce((n,s)=>n+s.grossCents,0),netCents,totalCents:netCents,feesCents:list.reduce((n,s)=>n+(validSaleAmount(s.feeCents,s.grossCents)?s.feeCents:s.grossCents-saleNetCents(s)),0)};};
- const month=sum(sales.filter(s=>s.day.slice(0,7)===day.slice(0,7))),adjustmentCents=w.monthlyAdjustments?.[day.slice(0,7)]?.amountCents??0;
- return {day:sum(sales.filter(s=>s.day===day)),week:sum(sales.filter(s=>s.day>=start&&s.day<=end)),month:{...month,totalCents:month.netCents+adjustmentCents,netCents:month.netCents+adjustmentCents,registeredGrossCents:month.grossCents,registeredNetCents:month.netCents,adjustmentCents},sellers:SALES_TEAM.map(p=>{const month=sales.filter(s=>s.day.slice(0,7)===day.slice(0,7)),owned=month.filter(s=>s.sellerId===p.id);return {...p,...sum(owned),solo:owned.filter(s=>!s.assistantId).length,withHelp:owned.filter(s=>s.assistantId).length,assisted:month.filter(s=>s.assistantId===p.id).length};})};
+ const paidDayOf=(s:Sale)=>s.balancePaidDay??(s.balancePaidAt?dateKey(new Date(s.balancePaidAt)):undefined);
+ const sum=(list:Sale[],balances:Sale[]=[])=>{
+  const balGross=balances.reduce((n,s)=>n+(s.remainingCents??0),0);
+  const balFees=balances.reduce((n,s)=>n+(s.balancePaidFeeCents??0),0);
+  const balNet=balances.reduce((n,s)=>n+(s.balancePaidNetCents??s.remainingCents??0),0);
+  const netCents=list.reduce((n,s)=>n+saleNetCents(s),0)+balNet;
+  return {count:list.length,grossCents:list.reduce((n,s)=>n+s.grossCents,0)+balGross,netCents,totalCents:netCents,feesCents:list.reduce((n,s)=>n+(validSaleAmount(s.feeCents,s.grossCents)?s.feeCents:s.grossCents-saleNetCents(s)),0)+balFees};
+ };
+ const balancesIn=(match:(d:string)=>boolean)=>sales.filter(s=>{if(!(s.remainingCents&&s.remainingCents>0&&s.balancePaidAt))return false;const d=paidDayOf(s);return Boolean(d&&match(d));});
+ const month=sum(sales.filter(s=>s.day.slice(0,7)===day.slice(0,7)),balancesIn(d=>d.slice(0,7)===day.slice(0,7))),adjustmentCents=w.monthlyAdjustments?.[day.slice(0,7)]?.amountCents??0;
+ return {day:sum(sales.filter(s=>s.day===day),balancesIn(d=>d===day)),week:sum(sales.filter(s=>s.day>=start&&s.day<=end),balancesIn(d=>d>=start&&d<=end)),month:{...month,totalCents:month.netCents+adjustmentCents,netCents:month.netCents+adjustmentCents,registeredGrossCents:month.grossCents,registeredNetCents:month.netCents,adjustmentCents},sellers:SALES_TEAM.map(p=>{const monthSales=sales.filter(s=>s.day.slice(0,7)===day.slice(0,7)),owned=monthSales.filter(s=>s.sellerId===p.id),ownedBalances=balancesIn(d=>d.slice(0,7)===day.slice(0,7)).filter(s=>s.sellerId===p.id);return {...p,...sum(owned,ownedBalances),solo:owned.filter(s=>!s.assistantId).length,withHelp:owned.filter(s=>s.assistantId).length,assisted:monthSales.filter(s=>s.assistantId===p.id).length};})};
 }
 export type BirthdayReminder={saleId:string;client:string;phone:string;agency:Sale['agency'];sellerId:string;birthDate:string;nextBirthday:string;daysUntil:number};
 export function upcomingBirthdays(sales:Sale[],today=dateKey(),windowDays=7):BirthdayReminder[]{

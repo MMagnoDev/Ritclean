@@ -12,7 +12,7 @@ export function prepareSaleHandoff(w:Workspace,s:Sale,c:Record<string,unknown>,b
  // The sale already has a client folder before production starts.
  if(w.projects.some(project=>project.id===s.id))throw new Error('Já existe um projeto vinculado a esta venda.');
  p.id=s.id;a.projectId=s.id;
- if(s.depositCents)p.hasDeposit=true;
+ if(s.depositCents||s.remainingCents)p.hasDeposit=true;
  p.phone=s.phone;p.clientType=s.clientType;p.color=s.agency==='Clean'?'#c7a186':'#f0c29d';
  if(s.driveFolderId)p.driveFolderId=s.driveFolderId;
  if(s.driveFolderUrl)p.driveFolderUrl=s.driveFolderUrl;

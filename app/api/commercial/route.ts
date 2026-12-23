@@ -8,6 +8,7 @@ import { readWorkspace, writeWorkspace } from '../../../lib/workspace-store';
 import { getMemoryStore, type AttachmentRecord } from '../../../lib/memory-store';
 import { deleteBlob, getSupabaseAdmin } from '../../../lib/supabase';
 import { AuthError, hasPermission, requireAuth } from '../../../lib/auth';
+import { dateKey } from '../../../lib/model';
 import { ensureClientDriveFolder } from '../../../lib/google-drive';
 
 export const dynamic = 'force-dynamic';
@@ -150,8 +151,14 @@ export async function POST(r: Request) {
         : old
           ? data.sales.find((s) => s.id === old.id)!
           : data.sales.at(-1)!;
-      if (documentsOnly && b.command.balancePaid === true && target.depositCents && !target.balancePaidAt) {
-        target.balancePaidAt = new Date().toISOString();
+      if (documentsOnly && b.command.balancePaid === true && (target.depositCents || target.remainingCents) && !target.balancePaidAt) {
+        const paidAt = new Date().toISOString();
+        target.balancePaidAt = paidAt;
+        target.balancePaidDay = dateKey(new Date(paidAt));
+        if (target.remainingCents && target.remainingCents > 0) {
+          target.balancePaidFeeCents = 0;
+          target.balancePaidNetCents = target.remainingCents;
+        }
       }
       target.documents = await saleDocuments(form, old?.documents, keys, documentsRequired, target.method === 'mixed');
       for (const kind of saleDocumentKinds) {

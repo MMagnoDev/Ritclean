@@ -1,5 +1,5 @@
 import writeXlsxFile, {type Cell, type Row} from 'write-excel-file';
-import {SALES_TEAM, saleNetCents, type Commercial} from './commercial';
+import {SALES_TEAM, saleNetCents, salePendingAmountCents, type Commercial} from './commercial';
 import {periodResults} from './commercial-goals';
 
 const colors = {ink:'#382D40', accent:'#5C406B', pale:'#F1EBF4', white:'#FFFFFF'};
@@ -52,7 +52,7 @@ export async function commercialSpreadsheet(workspace:Commercial, month:string, 
         {cash:'Pix / à vista',credit:'Cartão de crédito',mixed:'Pix + crédito'}[sale.method]].map(value => ({value,type:String})),
       sale.method === 'cash' ? null : {value:sale.installments},
       amount(sale.grossCents),amount(pix),amount(sale.grossCents-pix),amount(sale.feeCents ?? sale.grossCents-net),
-      amount(net),amount(entry),amount(entry && !sale.balancePaidAt ? sale.grossCents-entry : 0)
+      amount(net),amount(entry),amount(salePendingAmountCents(sale))
     ];
     if(detail.length%2 === 0) for(const cell of row) if(cell)cell.backgroundColor=colors.pale;
     detail.push(row);

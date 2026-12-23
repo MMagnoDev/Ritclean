@@ -1,4 +1,4 @@
-import {shiftDate,weekStart,validDate} from './model';
+import {dateKey,shiftDate,weekStart,validDate} from './model';
 import {SALES_TEAM,saleNetCents,type Commercial} from './commercial';
 export const GOAL_LEVELS=[105000,115000,130000,150000];
 export type SalesPeriod='day'|'week'|'month';
@@ -35,11 +35,18 @@ export function goalAmounts(today:string,monthlyCents:number,achievedCents=0){
 }
 export function periodResults(w:Commercial,day:string,period:SalesPeriod){
  const bounds=periodBounds(day,period),sales=w.sales.filter(s=>s.day>=bounds.start&&s.day<=bounds.end).sort((a,b)=>b.day.localeCompare(a.day)||b.createdAt.localeCompare(a.createdAt)),closed=sales;
- const sum=(items:typeof sales)=>items.reduce((totals,s)=>{
-  const net=saleNetCents(s);
-  return {gross:totals.gross+s.grossCents,net:totals.net+net,fees:totals.fees+(s.feeCents??s.grossCents-net)};
- },{gross:0,net:0,fees:0});
- const ordered=SALES_TEAM.map(p=>{const owned=closed.filter(s=>s.sellerId===p.id),amounts=sum(owned);return {...p,count:owned.length,...amounts,total:amounts.net,whatsapp:owned.filter(s=>s.channel==='whatsapp').length,meeting:owned.filter(s=>s.channel==='meeting').length};}).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
- const amounts=sum(sales),adjustmentCents=period==='month'?(w.monthlyAdjustments?.[day.slice(0,7)]?.amountCents??0):0,net=amounts.net+adjustmentCents;
- return {...bounds,sales,closed,gross:amounts.gross,registered:amounts.gross,registeredGross:amounts.gross,registeredNet:amounts.net,fees:amounts.fees,net,total:net,adjustmentCents,pending:sales.length-closed.length,ranking:ordered.map(p=>({...p,rank:1+ordered.filter(o=>o.net>p.net).length})),channels:['whatsapp','meeting'].map(channel=>{const items=closed.filter(s=>s.channel===channel),amounts=sum(items);return {channel,count:items.length,...amounts,total:amounts.net};})};
+ const paidBalances=w.sales.filter(s=>{if(!((s.remainingCents??0)>0&&s.balancePaidAt))return false;const d=s.balancePaidDay??dateKey(new Date(s.balancePaidAt));return d>=bounds.start&&d<=bounds.end;});
+ const sum=(items:typeof sales,balances:typeof paidBalances=[])=>{
+  const base=items.reduce((totals,s)=>{
+   const net=saleNetCents(s);
+   return {gross:totals.gross+s.grossCents,net:totals.net+net,fees:totals.fees+(s.feeCents??s.grossCents-net)};
+  },{gross:0,net:0,fees:0});
+  return balances.reduce((totals,s)=>{
+   const gross=s.remainingCents??0,fees=s.balancePaidFeeCents??0,net=s.balancePaidNetCents??gross;
+   return {gross:totals.gross+gross,net:totals.net+net,fees:totals.fees+fees};
+  },base);
+ };
+ const ordered=SALES_TEAM.map(p=>{const owned=closed.filter(s=>s.sellerId===p.id),ownedBalances=paidBalances.filter(s=>s.sellerId===p.id),amounts=sum(owned,ownedBalances);return {...p,count:owned.length,...amounts,total:amounts.net,whatsapp:owned.filter(s=>s.channel==='whatsapp').length,meeting:owned.filter(s=>s.channel==='meeting').length};}).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
+ const amounts=sum(sales,paidBalances),adjustmentCents=period==='month'?(w.monthlyAdjustments?.[day.slice(0,7)]?.amountCents??0):0,net=amounts.net+adjustmentCents;
+ return {...bounds,sales,closed,gross:amounts.gross,registered:amounts.gross,registeredGross:amounts.gross,registeredNet:amounts.net,fees:amounts.fees,net,total:net,adjustmentCents,pending:sales.length-closed.length,ranking:ordered.map(p=>({...p,rank:1+ordered.filter(o=>o.net>p.net).length})),channels:['whatsapp','meeting'].map(channel=>{const items=closed.filter(s=>s.channel===channel),chBalances=paidBalances.filter(s=>s.channel===channel),amounts=sum(items,chBalances);return {channel,count:items.length,...amounts,total:amounts.net};})};
 }
