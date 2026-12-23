@@ -170,10 +170,20 @@ function DashboardContent({initialData=null,openSaleRegistration=false}:{initial
  };
  const mutate:Mutate=async(command,message='Alterações salvas.')=>{
   if(lock.current||!data)return false;
-  let finalCommand=command;
-  if(needsOperationConfirm(command)){
+  const current=dataRef.current?.workspace;
+  const act=command.id?current?.activities.find(a=>a.id===command.id&&!a.deleted):undefined;
+  const ownerId=String(command.ownerId??act?.ownerId??'');
+  const targetPerson=current?.people.find(p=>p.id===ownerId);
+  const matchesLoggedUser=!!currentUser&&!!targetPerson&&(
+   targetPerson.authUserId===currentUser.id||
+   targetPerson.name.trim().toLowerCase()===currentUser.name.trim().toLowerCase()||
+   currentUser.name.trim().toLowerCase().startsWith(targetPerson.name.trim().toLowerCase()+' ')
+  );
+  const isStarting=command.type==='startDay'||command.type==='startActivity'||(command.type==='timer'&&!act?.timer);
+  let finalCommand=isStarting&&!command.confirmedName&&matchesLoggedUser?{...command,confirmedName:targetPerson!.name}:command;
+  if(needsOperationConfirm(finalCommand)){
    const confirmed=await new Promise<Command|null>(resolve=>{
-    setPendingOperation({command,done:c=>{setPendingOperation(null);resolve(c);}});
+    setPendingOperation({command:finalCommand,done:c=>{setPendingOperation(null);resolve(c);}});
    });
    if(!confirmed)return false;
    finalCommand=confirmed;

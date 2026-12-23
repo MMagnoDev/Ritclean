@@ -18,6 +18,15 @@ assert.throws(()=>applyTracking(w,{type:'pauseActivity',id},undefined,at(10)),/m
 w=applyTracking(w,{type:'pauseActivity',id,reason:'Almoço'},undefined,at(10));
 assert.equal(w.workDays[0].segments.at(-1).reason,'Almoço');
 assert.throws(()=>applyTracking(w,{type:'startActivity',id,confirmedName:'Rafael'},undefined,at(20)),/voltou/);
+const crossCard=structuredClone(w);
+const secondCardId='second-card-resume';
+crossCard.activities.push({...structuredClone(crossCard.activities[0]),id:secondCardId,status:'todo',timer:null,logs:[]});
+const resumedOther=applyTracking(crossCard,{type:'startActivity',id:secondCardId,confirmedName:'Rafael',returnConfirmed:true},undefined,at(20));
+assert.equal(resumedOther.workDays[0].segments.at(-2).kind,'break');
+assert.equal(resumedOther.workDays[0].segments.at(-2).endedAt,at(20));
+assert.equal(resumedOther.workDays[0].segments.at(-1).kind,'activity');
+assert.equal(resumedOther.workDays[0].segments.at(-1).activityId,secondCardId);
+assert.ok(resumedOther.activities.find(a=>a.id===secondCardId).timer);
 assert.throws(()=>applyTracking(w,{type:'endBreak',ownerId:'designer-test'},undefined,at(20)),/Confirme/);
 w=applyTracking(w,{type:'endBreak',ownerId:'designer-test',returnConfirmed:true},undefined,at(20));
 w=applyTracking(w,{type:'startActivity',id,confirmedName:'Rafael'},undefined,at(20));

@@ -25,7 +25,7 @@ export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=n
  const d=activeDay(w,ownerId,today);
  if(['startDay','startActivity'].includes(c.type)&&(forceManager?!String(c.confirmedName??'').trim():c.confirmedName!==w.people.find(p=>p.id===ownerId)?.name))throw new Error('Confirme seu nome antes de iniciar.');
  const onBreak=d?.segments.at(-1)?.kind==='break'&&!d.segments.at(-1)?.endedAt;
- if(onBreak&&['startActivity','endDay'].includes(c.type))throw new Error('Avise que voltou: confirme o retorno da pausa primeiro.');
+ if(onBreak&&((c.type==='startActivity'&&c.returnConfirmed!==true)||c.type==='endDay'))throw new Error('Avise que voltou: confirme o retorno da pausa primeiro.');
  if(c.type==='startDay'){
   if(d)throw new Error('O dia deste colaborador já foi iniciado.');
   const ordered=!!w.settings.executionResetAt||today>=PLAN_START;
@@ -49,7 +49,7 @@ export function applyTracking(previous:Workspace,c:Command,actorId?:string,now=n
   if(!a||!inProduction(a))throw new Error('Escolha uma atividade programada em produção.');
   const blocked=productionStartBlock(w,a.id,today);if(blocked)throw new Error(blocked);
   if(d.segments.at(-1)?.activityId===a.id&&!d.segments.at(-1)?.endedAt)throw new Error('Esta atividade já está em execução.');
-  closeSegment(w,d,now,'Próxima atividade iniciada');
+  closeSegment(w,d,now,onBreak?'Pausa encerrada · atividade iniciada':'Próxima atividade iniciada');
   for(const other of w.activities.filter(t=>t.ownerId===ownerId&&t.timer))stopTimer(other,now);
   a.timer={at:now,kind:isRevision(a)?'revision':'initial'};if(a.status==='todo')a.status='doing';
   d.segments.push({id:uid(),kind:'activity',startedAt:now,activityId:a.id,estimateAtStart:a.estimate,...(a.correction?{correction:true}:{}),projectName:w.projects.find(p=>p.id===a.projectId)?.name,label:activityLabel(a)});

@@ -201,33 +201,58 @@ export function TaskDetail({
               <p className="field-help">
                 Contador exclusivo da execução atual. Ao concluir, o tempo fica no histórico e a próxima fase começa do zero.
               </p>
-              {inProduction(a) && (
-                <>
-                  {!a.timer && productionStartBlock(w, a.id) && <p className="field-help">{productionStartBlock(w, a.id)}</p>}
-                  {!isLeader(person) && !a.timer && !activeDay(w, a.ownerId) && (
-                    <p className="field-help">Inicie as atividades do dia na sua aba antes de dar start neste trabalho.</p>
-                  )}
-                  <div className="timer-controls">
-                    <button
-                      type="button"
-                      disabled={
-                        busy ||
-                        (!a.timer && !!productionStartBlock(w, a.id)) ||
-                        (!a.timer && !isLeader(person) && !activeDay(w, a.ownerId))
-                      }
-                      className={'btn ' + (a.timer ? 'dark' : '')}
-                      onClick={() =>
-                        mutate(
-                          { type: 'timer', id: a.id },
-                          a.timer ? 'Cronômetro pausado.' : 'Cronômetro iniciado para ' + person.name.split(' ')[0] + '.',
-                        )
-                      }
-                    >
-                      {a.timer ? <Pause size={16} /> : <Play size={16} />} {a.timer ? 'Pausar atividade' : 'Start atividade'}
-                    </button>
-                  </div>
-                </>
-              )}
+              {inProduction(a) && (() => {
+                const ownerDay = !isLeader(person) ? activeDay(w, a.ownerId) : undefined;
+                const onBreak = ownerDay?.segments.at(-1)?.kind === 'break' && !ownerDay.segments.at(-1)?.endedAt;
+                const breakReason = onBreak ? ownerDay?.segments.at(-1)?.label : '';
+                return (
+                  <>
+                    {!a.timer && onBreak && (
+                      <p className="field-help">
+                        Em pausa{breakReason ? ` (${breakReason})` : ''}. Você pode voltar da pausa direto por este card.
+                      </p>
+                    )}
+                    {!a.timer && productionStartBlock(w, a.id) && <p className="field-help">{productionStartBlock(w, a.id)}</p>}
+                    {!isLeader(person) && !a.timer && !ownerDay && (
+                      <p className="field-help">Inicie as atividades do dia na sua aba antes de dar start neste trabalho.</p>
+                    )}
+                    <div className="timer-controls">
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          (!a.timer && !!productionStartBlock(w, a.id)) ||
+                          (!a.timer && !isLeader(person) && !ownerDay)
+                        }
+                        className={'btn ' + (a.timer ? 'dark' : '')}
+                        onClick={() =>
+                          mutate(
+                            { type: 'timer', id: a.id, ...(onBreak && !a.timer ? { returnConfirmed: true } : {}) },
+                            a.timer
+                              ? 'Cronômetro pausado.'
+                              : onBreak
+                                ? 'Pausa encerrada e atividade iniciada.'
+                                : 'Cronômetro iniciado para ' + person.name.split(' ')[0] + '.',
+                          )
+                        }
+                      >
+                        {a.timer ? <Pause size={16} /> : <Play size={16} />}{' '}
+                        {a.timer ? 'Pausar atividade' : onBreak ? 'Voltar da pausa e iniciar' : 'Start atividade'}
+                      </button>
+                      {!a.timer && onBreak && (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => mutate({ type: 'endBreak', ownerId: a.ownerId, returnConfirmed: true }, 'Pausa encerrada.')}
+                        >
+                          Encerrar pausa
+                        </button>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
               <TimeAuditPanel a={a} />
               <DailyTime w={w} ownerId={a.ownerId} />
               <ServiceSummary a={a} />
